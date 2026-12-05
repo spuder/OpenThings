@@ -146,6 +146,7 @@ export function openListMenu(target: { kind: 'area' | 'project'; id: string }) {
       label: p.name,
       options: [
         { label: 'Rename…', key: 'r', icon: 'rename', run: () => prompt('Rename project', (n) => store.renameProject(p.id, n), p.name, p.name) },
+        { label: p.notes ? 'Edit notes' : 'Add notes', key: 'n', icon: 'note', run: () => focusProjectNotes(p.id) },
         {
           label: 'Move to area…',
           key: 'm',
@@ -197,6 +198,19 @@ export function openListMenu(target: { kind: 'area' | 'project'; id: string }) {
     };
   }
   store.overlay = 'palette';
+}
+
+/** Open a project and put the cursor at the end of its notes field (shown above its first to-do). */
+export function focusProjectNotes(id: string) {
+  const v = store.view;
+  if (v.kind !== 'project' || v.id !== id) store.go({ kind: 'project', id });
+  // Wait for the palette to close and the view to render.
+  setTimeout(() => {
+    const el = document.querySelector<HTMLTextAreaElement>('textarea.project-notes');
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, 50);
 }
 
 /** Right-click menu for a to-do: its Task commands, shown in the palette like the list menu. */
@@ -438,6 +452,17 @@ export const commands: Command[] = [
       const v = store.view;
       const p = v.kind === 'project' ? store.projects.find((x) => x.id === v.id) : undefined;
       if (p) store.setProjectIdle(p.id, p.status !== 'idle');
+    },
+  },
+  {
+    id: 'project.notes',
+    title: 'Edit project notes',
+    group: 'App',
+    keys: ['shift+n'],
+    when: () => store.view.kind === 'project',
+    run: () => {
+      const v = store.view;
+      if (v.kind === 'project') focusProjectNotes(v.id);
     },
   },
   {

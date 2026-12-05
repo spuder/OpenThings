@@ -99,6 +99,24 @@
   const v = $derived(store.view);
   const iconName = $derived(v.kind === 'project' ? '' : v.kind);
   const project = $derived(v.kind === 'project' ? store.projects.find((p) => p.id === v.id) : undefined);
+  /** Project notes field: grows with its text, saves on blur and when the view changes. */
+  function projectNotes(el: HTMLTextAreaElement, id: string) {
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    const save = () => store.setProjectNotes(id, el.value);
+    fit();
+    el.addEventListener('input', fit);
+    el.addEventListener('blur', save);
+    return {
+      destroy() {
+        if (document.activeElement === el) save();
+        el.removeEventListener('input', fit);
+        el.removeEventListener('blur', save);
+      },
+    };
+  }
   const trackedTask = $derived(store.task(store.tracking?.taskId ?? null));
 
   const empty: Record<string, string> = {
@@ -166,7 +184,22 @@
                 <button class="head-more" onclick={() => openListMenu({ kind: v.kind as 'area' | 'project', id: (v as { id: string }).id })} title="Rename, move, delete (⇧L)" aria-label="List actions">⋯</button>
               {/if}
             </header>
-            {#if project?.notes}<p class="notes">{project.notes}</p>{/if}
+            {#if project}
+              <textarea
+                class="project-notes"
+                placeholder="Notes"
+                aria-label="Project notes"
+                rows="1"
+                value={project.notes}
+                use:projectNotes={project.id}
+                onkeydown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                  }
+                }}
+              ></textarea>
+            {/if}
             {#if project?.status === 'idle' && !project.completed_at}
               <div class="idle-note">
                 <span>Idle: waiting in Someday. Its to-dos without a date stay out of Anytime and the Matrix; scheduling one makes it active.</span>
@@ -372,10 +405,23 @@
   .head-more:hover {
     background: var(--chip);
   }
-  .notes {
-    color: var(--text-2);
+  .project-notes {
+    display: block;
+    width: calc(100% - 40px);
     margin: -8px 0 16px 40px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
     font-size: 13.5px;
+    line-height: 1.5;
+    resize: none;
+    overflow: hidden;
+    outline: none;
+  }
+  .project-notes::placeholder {
+    color: var(--text-3);
   }
   .idle-badge {
     align-self: center;
@@ -586,8 +632,9 @@
     .date {
       padding-bottom: 3px;
     }
-    .notes {
+    .project-notes {
       margin-left: 0;
+      width: 100%;
     }
   }
 

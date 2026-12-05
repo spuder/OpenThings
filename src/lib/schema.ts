@@ -44,6 +44,8 @@ export const ADDED_COLUMNS: [string, string, string][] = [
   ['habits', 'schedule', 'TEXT'],
   // Project state: 'idle' parks it in Someday; null = active. Completed stays completed_at.
   ['projects', 'status', 'TEXT'],
+  // Trash for projects: soft delete, purged with their to-dos 30 days later.
+  ['projects', 'deleted_at', 'TEXT'],
 ];
 
 /**

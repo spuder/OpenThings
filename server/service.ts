@@ -149,7 +149,7 @@ export class Service {
     }
     if (opts.area) {
       const a = this.findArea(opts.area);
-      const inArea = new Set(this.db.all<Project>('SELECT id FROM projects WHERE area_id = ?', [a.id]).map((p) => p.id));
+      const inArea = new Set(this.db.all<Project>('SELECT id FROM projects WHERE area_id = ? AND deleted_at IS NULL', [a.id]).map((p) => p.id));
       tasks = tasks.filter((t) => t.area_id === a.id || (t.project_id !== null && inArea.has(t.project_id)));
     }
     if (opts.tag) {
@@ -217,7 +217,7 @@ export class Service {
         .map((r) => [r.project_id, r.n]),
     );
     return this.db
-      .all<Project>('SELECT * FROM projects ORDER BY sort')
+      .all<Project>('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY sort')
       .map((p) => ({ ...p, area: p.area_id ? (areas.get(p.area_id) ?? null) : null, open: counts.get(p.id) ?? 0 }));
   }
 
@@ -241,7 +241,7 @@ export class Service {
   }
 
   findProject(ref: string): Project {
-    const p = this.findByName(this.db.all<Project>('SELECT * FROM projects ORDER BY sort'), ref);
+    const p = this.findByName(this.db.all<Project>('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY sort'), ref);
     if (!p) throw new UserError(`No project named "${ref}"`, 404);
     return p;
   }
@@ -255,7 +255,7 @@ export class Service {
   /** Quick add's rule: a project or area by name, else a new project. */
   private resolveContainer(name: string): { project_id: string | null; area_id: string | null } {
     const found = V.matchContainer(
-      this.db.all<Project>('SELECT * FROM projects ORDER BY sort'),
+      this.db.all<Project>('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY sort'),
       this.db.all<Area>('SELECT * FROM areas ORDER BY sort'),
       name,
     );
@@ -532,7 +532,7 @@ export class Service {
     const t = this.task(id);
     if (t.deleted_at) {
       const orphan =
-        (t.project_id && !this.db.one('SELECT 1 AS x FROM projects WHERE id = ?', [t.project_id])) ||
+        (t.project_id && !this.db.one('SELECT 1 AS x FROM projects WHERE id = ? AND deleted_at IS NULL', [t.project_id])) ||
         (t.area_id && !this.db.one('SELECT 1 AS x FROM areas WHERE id = ?', [t.area_id]));
       this.db.tx(() => this.db.update('tasks', id, orphan ? { deleted_at: null, project_id: null, area_id: null, heading_id: null } : { deleted_at: null }));
     }
@@ -581,7 +581,7 @@ export class Service {
   }
 
   private idleProjectIds(): Set<string> {
-    return new Set(this.db.all<{ id: string }>("SELECT id FROM projects WHERE status = 'idle' AND completed_at IS NULL").map((r) => r.id));
+    return new Set(this.db.all<{ id: string }>("SELECT id FROM projects WHERE status = 'idle' AND completed_at IS NULL AND deleted_at IS NULL").map((r) => r.id));
   }
 
   /** The area with exactly this name (ignoring case and spacing); no id or prefix matches. */

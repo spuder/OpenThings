@@ -15,6 +15,8 @@ export interface Project {
   completed_at: string | null;
   /** 'idle': parked in Someday, its undated to-dos hidden from Anytime and the Matrix. null = active. */
   status?: ProjectStatus | null;
+  /** Set when the project is in the Trash (with the to-dos it took along); purged 30 days later. */
+  deleted_at?: string | null;
 }
 
 export type ProjectStatus = 'idle';

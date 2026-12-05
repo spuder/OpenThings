@@ -182,6 +182,23 @@ describe('REST API', () => {
     expect((await call('GET', '/api/v1/tasks?view=nope')).status).toBe(400);
   });
 
+  it('hides projects in the Trash', async () => {
+    const { db, call } = setup();
+    const { body: t } = await call('POST', '/api/v1/tasks', { text: 'Pack +Trip' });
+    const pid = t.project_id as string;
+    db.tx(() => {
+      db.update('projects', pid, { deleted_at: '2026-10-17T00:00:00Z' });
+      db.update('tasks', t.id, { deleted_at: '2026-10-17T00:00:00Z' });
+    });
+    expect((await call('GET', '/api/v1/projects')).body.projects.length).toBe(0);
+    expect((await call('GET', '/api/v1/tasks?project=trip')).status).toBe(404);
+    // Restoring the to-do alone sends it to the Inbox, as when its project is gone.
+    expect((await call('POST', `/api/v1/tasks/${t.id}/restore`)).body.project_id).toBeNull();
+    // Quick add with the name makes a new project rather than reviving the deleted one.
+    const { body: t2 } = await call('POST', '/api/v1/tasks', { text: 'Tickets +Trip' });
+    expect(t2.project_id).not.toBe(pid);
+  });
+
   it('updates, completes, trashes and restores', async () => {
     const { call } = setup();
     const { body: t } = await call('POST', '/api/v1/tasks', { text: 'Water plants #home' });

@@ -2,6 +2,14 @@
 
 Release notes for OpenThings. Each release is also published on [GitHub Releases](https://github.com/spuder/OpenThings/releases).
 
+## [v0.19.0](https://github.com/spuder/OpenThings/releases/tag/v0.19.0) - 2026-12-05
+
+### What's Changed
+
+* Projects have notes: a field under the project's title, above its first to-do, that grows as you type and saves when you click away. Press ⇧N in a project, or choose Add notes / Edit notes in the project menu (⇧L), to jump into it. By @spuder in https://github.com/spuder/OpenThings/pull/166
+
+**Full Changelog**: https://github.com/spuder/OpenThings/compare/v0.18.0...v0.19.0
+
 ## [v0.18.0](https://github.com/spuder/OpenThings/releases/tag/v0.18.0) - 2026-11-26
 
 ### What's Changed

@@ -1452,6 +1452,14 @@ class Store {
     this.load();
   }
 
+  /** Project notes, shown above the project's first to-do. */
+  setProjectNotes(id: ID, notes: string) {
+    const p = this.projects.find((x) => x.id === id);
+    if (!p || p.notes === notes) return;
+    db.update('projects', id, { notes });
+    this.load();
+  }
+
   /** Sidebar drag and drop (#126): put a project in an area (or none), before another project. */
   dropProject(id: ID, slot: ProjectSlot): boolean {
     const fields = projectDrop(this.projects, this.areas.map((a) => a.id), id, slot);

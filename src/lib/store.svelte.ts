@@ -128,8 +128,10 @@ class Store {
   private idleIds = $derived(new Set(this.idleProjects.map((p) => p.id)));
   headings = $state<Heading[]>([]);
   tasks = $state<Task[]>([]);
-  /** Tasks in the Trash, newest first. */
+  /** Tasks in the Trash, newest first, except those inside a deleted project (it stands for them). */
   trashed = $state<Task[]>([]);
+  /** Deleted projects in the Trash, newest first, with how many to-dos they took along. */
+  trashedProjects = $state<(Project & { taskCount: number })[]>([]);
   checklist = $state<ChecklistItem[]>([]);
   tags = $state<Tag[]>([]);
   taskTags = $state<TaskTag[]>([]);
@@ -345,10 +347,14 @@ class Store {
     }
     this.loadPending = false;
     this.areas = db.all<Area>('SELECT * FROM areas ORDER BY sort');
-    this.projects = db.all<Project>('SELECT * FROM projects ORDER BY sort');
+    this.projects = db.all<Project>('SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY sort');
     this.headings = db.all<Heading>('SELECT * FROM headings ORDER BY sort');
     this.tasks = db.all<Task>('SELECT * FROM tasks WHERE deleted_at IS NULL');
-    this.trashed = db.all<Task>('SELECT * FROM tasks WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC');
+    const trashedProjects = db.all<Project>('SELECT * FROM projects WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC');
+    const inTrashedProject = new Set(trashedProjects.map((p) => p.id));
+    const trashed = db.all<Task>('SELECT * FROM tasks WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC');
+    this.trashed = trashed.filter((t) => !t.project_id || !inTrashedProject.has(t.project_id));
+    this.trashedProjects = trashedProjects.map((p) => ({ ...p, taskCount: trashed.filter((t) => t.project_id === p.id).length }));
     this.checklist = db.all<ChecklistItem>('SELECT * FROM checklist ORDER BY sort');
     // Same-named tags from different devices show as one.
     const tags = mergeTags(db.all<Tag>('SELECT * FROM tags ORDER BY name'), db.all<TaskTag>('SELECT * FROM task_tags'));
@@ -396,7 +402,9 @@ class Store {
     const cutoff = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString();
     const old = db.all<{ id: string }>('SELECT id FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at < ?', [cutoff]);
     for (const t of old) this.hardDelete(t.id);
-    return old.length > 0;
+    const oldProjects = db.all<{ id: string }>('SELECT id FROM projects WHERE deleted_at IS NOT NULL AND deleted_at < ?', [cutoff]);
+    for (const p of oldProjects) this.hardDeleteProject(p.id);
+    return old.length > 0 || oldProjects.length > 0;
   }
 
   /** Show a short message. With `undo`, it carries an Undo button and stays up longer (no ⌘Z on a phone). */
@@ -737,7 +745,7 @@ class Store {
         return t.day.length + t.evening.length;
       }
       case 'dump': return V.dump(ts, none, this.now).length;
-      case 'trash': return this.trashed.length;
+      case 'trash': return this.trashed.length + this.trashedProjects.length;
       case 'area': {
         const projIds = new Set(this.projects.filter((p) => p.area_id === v.id && !isIdle(p)).map((p) => p.id));
         return ts.filter((t) => !t.completed_at && !t.dump && (t.area_id === v.id || (t.project_id && projIds.has(t.project_id)))).length;
@@ -1133,6 +1141,13 @@ class Store {
     db.remove('tasks', id);
   }
 
+  /** Delete a project in the Trash for good, with its headings and the to-dos in the Trash with it. */
+  private hardDeleteProject(id: ID) {
+    for (const t of db.all<{ id: ID }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NOT NULL', [id])) this.hardDelete(t.id);
+    for (const h of db.all<{ id: ID }>('SELECT id FROM headings WHERE project_id = ?', [id])) db.remove('headings', h.id);
+    db.remove('projects', id);
+  }
+
   /** Move a task to the Trash. It can be restored for 30 days. */
   deleteTask(id: ID) {
     this.deleteMany([id]);
@@ -1328,7 +1343,8 @@ class Store {
   }
 
   emptyTrash() {
-    if (this.trashed.length) sound.playCrumple();
+    if (this.trashed.length || this.trashedProjects.length) sound.playCrumple();
+    for (const p of this.trashedProjects) this.hardDeleteProject(p.id);
     for (const t of this.trashed) this.hardDelete(t.id);
     this.load();
     this.selectedId = null;
@@ -1475,7 +1491,8 @@ class Store {
 
   /** Delete an area. Its projects stay (without an area); its loose to-dos move to the Inbox. */
   deleteArea(id: ID) {
-    for (const p of this.projects.filter((p) => p.area_id === id)) db.update('projects', p.id, { area_id: null });
+    // Projects in the Trash too, so a restored one doesn't point at a missing area.
+    for (const p of db.all<{ id: ID }>('SELECT id FROM projects WHERE area_id = ?', [id])) db.update('projects', p.id, { area_id: null });
     for (const t of db.all<Task>('SELECT * FROM tasks WHERE area_id = ?', [id])) db.update('tasks', t.id, { area_id: null });
     db.remove('areas', id);
     this.load();
@@ -1484,38 +1501,59 @@ class Store {
   }
 
   /**
-   * Delete a project. Its open and completed to-dos go to the Trash (restorable for 30 days).
-   * Undo recreates the project and its headings under new ids, because a synced delete is final,
-   * and brings back the to-dos this delete trashed that are still in the Trash.
+   * Move a project to the Trash, with its open and completed to-dos. They share one `deleted_at`,
+   * so restoring the project (or Undo) brings back exactly those; to-dos trashed earlier stay put.
+   * Purged for good after 30 days.
    */
   deleteProject(id: ID) {
-    const p = db.one<Project>('SELECT * FROM projects WHERE id = ?', [id]);
+    const p = this.projects.find((x) => x.id === id);
     if (!p) return;
-    const now = new Date().toISOString();
-    const taskIds = db.all<{ id: ID }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL', [id]).map((t) => t.id);
-    const headings = db.all<Heading>('SELECT * FROM headings WHERE project_id = ?', [id]);
+    const at = new Date().toISOString();
     const wasOpen = this.view.kind === 'project' && this.view.id === id;
-    for (const tid of taskIds) db.update('tasks', tid, { deleted_at: now });
-    for (const h of headings) db.remove('headings', h.id);
-    db.remove('projects', id);
-    this.undoStack.push('delete project', () => {
-      const pid = db.uuid7();
-      db.insert('projects', { ...p, id: pid });
-      const headingIds = new Map<ID, ID>();
-      for (const h of headings) {
-        const hid = db.uuid7();
-        headingIds.set(h.id, hid);
-        db.insert('headings', { ...h, id: hid, project_id: pid });
+    this.bulk('delete project', () => {
+      for (const t of db.all<{ id: ID }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL', [id])) {
+        if (this.tracking?.taskId === t.id) this.stopTracking();
+        db.update('tasks', t.id, { deleted_at: at });
       }
-      for (const tid of taskIds) {
-        const t = db.one<Task>('SELECT * FROM tasks WHERE id = ? AND project_id = ? AND deleted_at = ?', [tid, id, now]);
-        if (t) db.update('tasks', tid, { deleted_at: null, project_id: pid, heading_id: t.heading_id ? (headingIds.get(t.heading_id) ?? null) : null });
-      }
-      if (wasOpen) this.go({ kind: 'project', id: pid });
+      db.update('projects', id, { deleted_at: at });
     });
-    this.load();
+    this.undoStack.push('delete project', () => {
+      this.untrashProject(id, at);
+      if (wasOpen) this.go({ kind: 'project', id });
+    });
     if (wasOpen) this.go({ kind: 'inbox' });
-    this.notify(`Deleted “${p.name}” — its to-dos are in the Trash`, { undo: true });
+    sound.playCrumple();
+    this.notify(`Moved “${p.name}” to the Trash`, { undo: true });
+  }
+
+  /** Take a project and the to-dos deleted with it (same `deleted_at`) out of the Trash. */
+  private untrashProject(id: ID, at: string) {
+    for (const t of db.all<{ id: ID }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at = ?', [id, at])) db.update('tasks', t.id, { deleted_at: null });
+    // Its area may have been deleted meanwhile (on another device): then it comes back without one.
+    const p = db.one<Project>('SELECT * FROM projects WHERE id = ?', [id]);
+    const lostArea = !!p?.area_id && !db.one('SELECT id FROM areas WHERE id = ?', [p.area_id]);
+    db.update('projects', id, lostArea ? { deleted_at: null, area_id: null } : { deleted_at: null });
+  }
+
+  /** Restore a project from the Trash with the to-dos it took along. One undo step. */
+  restoreProject(id: ID) {
+    const p = this.trashedProjects.find((x) => x.id === id);
+    if (!p?.deleted_at) return;
+    const at = p.deleted_at;
+    const taskIds = db.all<{ id: ID }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at = ?', [id, at]).map((t) => t.id);
+    this.bulk('restore project', () => this.untrashProject(id, at));
+    this.undoStack.push('restore project', () => {
+      for (const tid of taskIds) db.update('tasks', tid, { deleted_at: at });
+      db.update('projects', id, { deleted_at: at });
+    });
+    this.notify(`Restored “${p.name}”`);
+  }
+
+  /** Delete a project in the Trash for good, with its to-dos in the Trash. Can't be undone. */
+  purgeProject(id: ID) {
+    if (!this.trashedProjects.some((p) => p.id === id)) return;
+    this.hardDeleteProject(id);
+    this.load();
   }
 
   /** Park a project in Someday (idle) or bring it back to its area (active). One undo step. */

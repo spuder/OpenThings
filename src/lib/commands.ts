@@ -85,7 +85,27 @@ export function confirmAction(label: string, action: string, run: () => void, hi
 
 export function confirmEmptyTrash() {
   const n = store.trashed.length;
-  confirmAction(`Permanently delete ${n} to-do${n === 1 ? '' : 's'}?`, 'Empty Trash', () => store.emptyTrash(), 'can’t be undone');
+  const p = store.trashedProjects.length;
+  const what = [p ? `${p} project${p === 1 ? '' : 's'}` : '', n ? `${n} to-do${n === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+  confirmAction(`Permanently delete ${what}?`, 'Empty Trash', () => store.emptyTrash(), 'can’t be undone');
+}
+
+/** Delete a project in the Trash for good, after asking: it can't be undone. */
+export function confirmPurgeProject(id: string) {
+  const p = store.trashedProjects.find((x) => x.id === id);
+  if (!p) return;
+  const n = p.taskCount;
+  confirmAction(`Permanently delete “${p.name}”${n ? ` and its ${n} to-do${n === 1 ? '' : 's'}` : ''}?`, 'Delete permanently', () => store.purgeProject(id), 'can’t be undone');
+}
+
+/** Pick a project in the Trash to restore, in the palette. */
+export function chooseProjectToRestore() {
+  store.paletteMode = {
+    kind: 'choose',
+    label: 'Restore project',
+    options: store.trashedProjects.map((p) => ({ label: p.name, hint: p.taskCount ? `${p.taskCount} to-do${p.taskCount === 1 ? '' : 's'}` : undefined, run: () => store.restoreProject(p.id) })),
+  };
+  store.overlay = 'palette';
 }
 
 function moveSelection(delta: number) {
@@ -191,8 +211,8 @@ export function openListMenu(target: { kind: 'area' | 'project'; id: string }) {
           key: 'd',
           icon: 'delete',
           danger: true,
-          hint: 'its to-dos go to the Trash; you can undo',
-          // No second prompt: picking it is the confirmation, and the toast offers Undo.
+          hint: 'to the Trash, with its to-dos',
+          // No second prompt: picking it is the confirmation; the toast offers Undo and the Trash keeps it 30 days.
           run: () => store.deleteProject(p.id),
         },
       ],
@@ -424,7 +444,8 @@ export const commands: Command[] = [
 
   { id: 'trash.restore', title: 'Restore from Trash', group: 'Trash', keys: ['shift+r', 'enter'], when: () => inTrash() && !!store.selectedId, run: () => store.selectedId && store.restoreTask(store.selectedId) },
   { id: 'trash.purge', title: 'Delete permanently', group: 'Trash', keys: ['backspace', 'delete'], when: () => inTrash() && !!store.selectedId, run: () => store.selectedId && store.purgeTask(store.selectedId) },
-  { id: 'trash.empty', title: 'Empty Trash', group: 'Trash', keys: [], when: () => store.trashed.length > 0, run: confirmEmptyTrash },
+  { id: 'trash.empty', title: 'Empty Trash', group: 'Trash', keys: [], when: () => store.trashed.length + store.trashedProjects.length > 0, run: confirmEmptyTrash },
+  { id: 'trash.restoreProject', title: 'Restore project…', group: 'Trash', keys: ['shift+u'], when: () => inTrash() && store.trashedProjects.length > 0, run: chooseProjectToRestore },
 
   { id: 'time.track', title: 'Start / stop timer', group: 'Time', keys: ['p'], when: hasTask, run: withTask((id) => store.toggleTracking(id)) },
   {

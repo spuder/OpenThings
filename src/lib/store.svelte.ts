@@ -1483,17 +1483,39 @@ class Store {
     this.notify('Area deleted');
   }
 
-  /** Delete a project. Its open and completed to-dos go to the Trash (restorable for 30 days). */
+  /**
+   * Delete a project. Its open and completed to-dos go to the Trash (restorable for 30 days).
+   * Undo recreates the project and its headings under new ids, because a synced delete is final,
+   * and brings back the to-dos this delete trashed that are still in the Trash.
+   */
   deleteProject(id: ID) {
+    const p = db.one<Project>('SELECT * FROM projects WHERE id = ?', [id]);
+    if (!p) return;
     const now = new Date().toISOString();
-    for (const t of db.all<Task>('SELECT * FROM tasks WHERE project_id = ? AND deleted_at IS NULL', [id])) {
-      db.update('tasks', t.id, { deleted_at: now });
-    }
-    for (const h of this.headings.filter((h) => h.project_id === id)) db.remove('headings', h.id);
+    const taskIds = db.all<{ id: ID }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL', [id]).map((t) => t.id);
+    const headings = db.all<Heading>('SELECT * FROM headings WHERE project_id = ?', [id]);
+    const wasOpen = this.view.kind === 'project' && this.view.id === id;
+    for (const tid of taskIds) db.update('tasks', tid, { deleted_at: now });
+    for (const h of headings) db.remove('headings', h.id);
     db.remove('projects', id);
+    this.undoStack.push('delete project', () => {
+      const pid = db.uuid7();
+      db.insert('projects', { ...p, id: pid });
+      const headingIds = new Map<ID, ID>();
+      for (const h of headings) {
+        const hid = db.uuid7();
+        headingIds.set(h.id, hid);
+        db.insert('headings', { ...h, id: hid, project_id: pid });
+      }
+      for (const tid of taskIds) {
+        const t = db.one<Task>('SELECT * FROM tasks WHERE id = ? AND project_id = ? AND deleted_at = ?', [tid, id, now]);
+        if (t) db.update('tasks', tid, { deleted_at: null, project_id: pid, heading_id: t.heading_id ? (headingIds.get(t.heading_id) ?? null) : null });
+      }
+      if (wasOpen) this.go({ kind: 'project', id: pid });
+    });
     this.load();
-    if (this.view.kind === 'project' && this.view.id === id) this.go({ kind: 'inbox' });
-    this.notify('Project deleted — its to-dos are in the Trash');
+    if (wasOpen) this.go({ kind: 'inbox' });
+    this.notify(`Deleted “${p.name}” — its to-dos are in the Trash`, { undo: true });
   }
 
   /** Park a project in Someday (idle) or bring it back to its area (active). One undo step. */

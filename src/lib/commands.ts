@@ -191,8 +191,9 @@ export function openListMenu(target: { kind: 'area' | 'project'; id: string }) {
           key: 'd',
           icon: 'delete',
           danger: true,
-          hint: 'its to-dos go to the Trash',
-          run: () => confirmAction(`Delete the project “${p.name}”?`, 'Delete project', () => store.deleteProject(p.id), 'its to-dos go to the Trash for 30 days'),
+          hint: 'its to-dos go to the Trash; you can undo',
+          // No second prompt: picking it is the confirmation, and the toast offers Undo.
+          run: () => store.deleteProject(p.id),
         },
       ],
     };

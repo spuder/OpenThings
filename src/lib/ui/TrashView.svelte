@@ -2,7 +2,7 @@
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
   import { store, TRASH_DAYS } from '../store.svelte';
-  import { confirmEmptyTrash } from '../commands';
+  import { confirmEmptyTrash, confirmPurgeProject } from '../commands';
   import Icon from './Icon.svelte';
 
   function daysLeft(iso: string): number {
@@ -13,22 +13,38 @@
     const d = Math.floor((store.now - Date.parse(iso)) / 86_400_000);
     return d === 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
   }
+  const isEmpty = $derived(!store.trashed.length && !store.trashedProjects.length);
 </script>
 
 <div class="trash">
   <div class="bar">
-    <p>Deleted to-dos stay here for {TRASH_DAYS} days, then they're gone for good.</p>
-    {#if store.trashed.length}
+    <p>Deleted to-dos and projects stay here for {TRASH_DAYS} days, then they're gone for good.</p>
+    {#if !isEmpty}
       <button class="empty-btn" onclick={confirmEmptyTrash}>Empty Trash</button>
     {/if}
   </div>
 
-  {#if !store.trashed.length}
+  {#if isEmpty}
     <div class="empty" in:fade>
       <Icon name="trash" size={40} />
       <p>Trash is empty.</p>
     </div>
   {/if}
+
+  {#each store.trashedProjects as p (p.id)}
+    <div class="item" animate:flip={{ duration: 200 }} out:slide={{ duration: 160 }}>
+      <div class="main">
+        <span class="title">{p.name}</span>
+        <span class="sub">
+          Project{#if p.taskCount} · {p.taskCount} to-do{p.taskCount === 1 ? '' : 's'}{/if} · Deleted {deletedAgo(p.deleted_at!)} · purges in {daysLeft(p.deleted_at!)}d
+        </span>
+      </div>
+      <div class="actions">
+        <button onclick={() => store.restoreProject(p.id)} title="Restore with its to-dos (⇧U)">Restore</button>
+        <button class="danger" onclick={() => confirmPurgeProject(p.id)} title="Delete permanently">Delete</button>
+      </div>
+    </div>
+  {/each}
 
   {#each store.trashed as t (t.id)}
     <div

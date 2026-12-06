@@ -2,6 +2,14 @@
 
 Release notes for OpenThings. Each release is also published on [GitHub Releases](https://github.com/spuder/OpenThings/releases).
 
+## [v0.20.0](https://github.com/spuder/OpenThings/releases/tag/v0.20.0) - 2026-12-06
+
+### What's Changed
+
+* Deleting a project takes one step: choose Delete project in the project menu and it moves to the Trash with its to-dos, with an Undo button in the toast. The Trash now lists deleted projects for 30 days; Restore brings back the project, its headings and the to-dos deleted with it (⇧U in the Trash), and Delete removes it for good. By @spuder in https://github.com/spuder/OpenThings/pull/168 (https://github.com/spuder/OpenThings/issues/157)
+
+**Full Changelog**: https://github.com/spuder/OpenThings/compare/v0.19.0...v0.20.0
+
 ## [v0.19.0](https://github.com/spuder/OpenThings/releases/tag/v0.19.0) - 2026-12-05
 
 ### What's Changed

@@ -192,13 +192,21 @@ Recent Homebrew versions refuse to load casks from untrusted taps, so the `brew 
 
 The cask lives in [spuder/homebrew-openthings](https://github.com/spuder/homebrew-openthings) and also puts the `openthings` CLI on your PATH. Update with `brew upgrade --cask openthings`.
 
-**Arch / Omarchy:** add the OpenThings pacman repo to `/etc/pacman.conf`, then `sudo pacman -Sy openthings-bin` (updates come with `pacman -Syu`). An AUR package is [on the way](https://github.com/spuder/OpenThings/issues/8).
+**Arch / Omarchy:** add the OpenThings repo and install (updates come with `pacman -Syu` or `omarchy-update`):
 
-```ini
+```sh
+sudo tee -a /etc/pacman.conf <<'EOF'
+
 [openthings]
 SigLevel = Optional TrustAll
 Server = https://github.com/spuder/OpenThings/releases/download/arch-repo
+EOF
+sudo pacman -Sy openthings-bin
 ```
+
+Skip the first command if the `[openthings]` block is already in `pacman.conf`. The packages aren't GPG-signed; pacman fetches them over HTTPS from GitHub. There's no AUR package yet (`yay -S openthings-bin` won't find one): [AUR registration is still closed](https://aur.archlinux.org/account/register) ([#8](https://github.com/spuder/OpenThings/issues/8)).
+
+Without adding a repo, `sudo pacman -U` the latest `openthings-bin-*.pkg.tar.zst` from the [arch-repo](https://github.com/spuder/OpenThings/releases/tag/arch-repo) release, or run the AppImage from [Releases](https://github.com/spuder/OpenThings/releases).
 
 **Download:** tagged versions are on the [Releases](https://github.com/spuder/OpenThings/releases) page. For a build of the latest commit, open the latest green [Desktop workflow run](https://github.com/spuder/OpenThings/actions/workflows/desktop.yml) and download the artifact (sign in to GitHub): `OpenThings-macos-universal` (`.dmg`, Apple silicon and Intel) or `OpenThings-arch-x86_64` (AppImage and the tarball for `packaging/arch/openthings-bin`).
 

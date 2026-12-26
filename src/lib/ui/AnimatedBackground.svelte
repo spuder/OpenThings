@@ -1,9 +1,20 @@
 <script lang="ts">
-  // Animated backdrops written for OpenThings. Colors come from the --accent token so they follow the theme.
-  import type { BackgroundStyle } from '../background.svelte';
+  // Runs the chosen animated backdrop (src/lib/backdrops). Colors come from theme tokens.
+  import { background, type BackgroundStyle } from '../background.svelte';
+  import { canvasBackdrops, type CanvasStyle } from '../backdrops/canvas';
+  import { Pacer } from '../backdrops/pacer';
+  import { SHADER_SCALE, shaderBackdrop, type ShaderStyle } from '../backdrops/shaders';
+  import { AWAY, type Backdrop, type Palette, type Point, type RGB } from '../backdrops/types';
 
   let { style }: { style: Exclude<BackgroundStyle, 'none'> } = $props();
   let canvas = $state<HTMLCanvasElement>();
+  /** WebGL2 is missing or the shader failed: show Waves in place of a shader backdrop. */
+  let noShaders = $state(false);
+  /** Bumped when a lost WebGL context comes back, to rebuild on a new canvas. */
+  let restored = $state(0);
+
+  const isShader = (s: BackgroundStyle): s is ShaderStyle => s === 'silk' || s === 'contours' || s === 'caustics';
+  const shown = $derived(noShaders && isShader(style) ? 'waves' : style);
 
   // Animate only while the window is visible and focused. Desktop shells (WebKitGTK on Linux) keep
   // document.hidden false and fire rAF at vblank rate when the window is on another workspace or
@@ -22,167 +33,192 @@
     };
   });
 
-  const FPS = 30;
   const MAX_DPR = 1.5;
 
+  /** Theme tokens can be any CSS color; let a 1 px canvas resolve them. */
+  function readPalette(): Palette {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 1;
+    const g = probe.getContext('2d', { willReadFrequently: true })!;
+    const css = getComputedStyle(document.documentElement);
+    const rgb = (token: string): RGB => {
+      g.clearRect(0, 0, 1, 1);
+      g.fillStyle = '#888888';
+      g.fillStyle = css.getPropertyValue(token).trim();
+      g.fillRect(0, 0, 1, 1);
+      const d = g.getImageData(0, 0, 1, 1).data;
+      return [d[0]! / 255, d[1]! / 255, d[2]! / 255];
+    };
+    const hex = (c: RGB) => '#' + c.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+    const accent = rgb('--accent');
+    // Omarchy themes use one blue for both tokens; the second color must differ or backdrops look flat.
+    const second = rgb('--evening');
+    const evening = second.every((v, i) => Math.abs(v - accent[i]!) < 0.03) ? rgb('--matrix') : second;
+    const star = rgb('--star');
+    const orange = rgb('--habits');
+    const bg = rgb('--bg');
+    return {
+      accent: hex(accent),
+      evening: hex(evening),
+      star: hex(star),
+      orange: hex(orange),
+      green: hex(rgb('--logbook')),
+      text: hex(rgb('--text')),
+      text2: hex(rgb('--text-2')),
+      rgb: { accent, evening, star, orange },
+      dark: 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2] < 0.5,
+    };
+  }
+
   $effect(() => {
-    if (style === 'aurora' || !canvas) return;
+    if (shown === 'aurora' || !canvas) return;
+    const kind: CanvasStyle | ShaderStyle = shown;
     const cv = canvas;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return;
+    const gl = isShader(kind) ? cv.getContext('webgl2', { antialias: false, powerPreference: 'low-power' }) : null;
+    const g = isShader(kind) ? null : cv.getContext('2d');
+    if (isShader(kind) && !gl) {
+      noShaders = true;
+      return;
+    }
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    const pacer = new Pacer();
+    const pointer: Point = { ...AWAY };
+    let colors = readPalette();
+    let backdrop: Backdrop | null = null;
     let w = 0;
     let h = 0;
-    let color = '#888';
     let raf = 0;
-    let last = -Infinity;
-    const pointer = { x: -1e4, y: -1e4 };
-    let dots: { x: number; y: number; vx: number; vy: number; r: number }[] = [];
+    /** Seconds of animation shown. It stops while paused, so nothing jumps on return. */
+    let t = 20;
 
-    const readColor = () => {
-      color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || color;
+    const draw = (dt: number) => {
+      if (g) {
+        g.globalAlpha = 1;
+        g.clearRect(0, 0, w, h);
+      }
+      backdrop?.draw(t, dt, pointer, colors);
     };
     const resize = () => {
-      const dpr = Math.min(devicePixelRatio || 1, MAX_DPR);
+      const scale = gl ? SHADER_SCALE : Math.min(devicePixelRatio || 1, MAX_DPR);
       w = innerWidth;
       h = innerHeight;
-      cv.width = Math.round(w * dpr);
-      cv.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const n = Math.min(90, Math.round((w * h) / 18000));
-      dots = Array.from({ length: n }, () => ({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        vx: (Math.random() - 0.5) * 0.25,
-        vy: (Math.random() - 0.5) * 0.25,
-        r: 1.2 + Math.random() * 1.8,
-      }));
+      cv.width = Math.max(1, Math.round(w * scale));
+      cv.height = Math.max(1, Math.round(h * scale));
+      g?.setTransform(scale, 0, 0, scale, 0, 0);
+      if (g && !isShader(kind)) backdrop = canvasBackdrops[kind](g, w, h, t);
+      draw(0);
     };
-
-    function drawParticles(step: boolean) {
-      ctx!.clearRect(0, 0, w, h);
-      ctx!.fillStyle = color;
-      ctx!.strokeStyle = color;
-      for (const d of dots) {
-        if (step) {
-          // Dots drift and are gently pushed away from the cursor / finger.
-          const dx = d.x - pointer.x;
-          const dy = d.y - pointer.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 140 && dist > 0) {
-            d.vx += (dx / dist) * 0.03;
-            d.vy += (dy / dist) * 0.03;
-          }
-          d.vx *= 0.995;
-          d.vy *= 0.995;
-          d.x = (d.x + d.vx + w) % w;
-          d.y = (d.y + d.vy + h) % h;
-        }
-        ctx!.globalAlpha = 0.35;
-        ctx!.beginPath();
-        ctx!.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-        ctx!.fill();
+    if (gl && isShader(kind)) {
+      backdrop = shaderBackdrop(gl, kind);
+      if (!backdrop && !gl.isContextLost()) {
+        noShaders = true;
+        return;
       }
-      ctx!.lineWidth = 1;
-      for (let i = 0; i < dots.length; i++) {
-        for (let j = i + 1; j < dots.length; j++) {
-          const dist = Math.hypot(dots[i].x - dots[j].x, dots[i].y - dots[j].y);
-          if (dist > 120) continue;
-          ctx!.globalAlpha = 0.18 * (1 - dist / 120);
-          ctx!.beginPath();
-          ctx!.moveTo(dots[i].x, dots[i].y);
-          ctx!.lineTo(dots[j].x, dots[j].y);
-          ctx!.stroke();
-        }
-      }
-      ctx!.globalAlpha = 1;
     }
 
-    function drawWaves(t: number) {
-      ctx!.clearRect(0, 0, w, h);
-      ctx!.fillStyle = color;
-      const time = reduce.matches ? 0 : t / 1000;
-      for (let layer = 0; layer < 4; layer++) {
-        const base = h * (0.62 + layer * 0.1);
-        const amp = 18 + layer * 8;
-        const len = 380 + layer * 140;
-        ctx!.globalAlpha = 0.05 + layer * 0.025;
-        ctx!.beginPath();
-        ctx!.moveTo(0, h);
-        for (let x = 0; x <= w; x += 12) {
-          const y = base + Math.sin(x / len + time * (0.35 + layer * 0.12) + layer) * amp + Math.sin(x / (len * 0.43) - time * 0.28) * amp * 0.35;
-          ctx!.lineTo(x, y);
-        }
-        ctx!.lineTo(w, h);
-        ctx!.closePath();
-        ctx!.fill();
-      }
-      ctx!.globalAlpha = 1;
-    }
-
-    const draw = (t: number) => (style === 'particles' ? drawParticles(!reduce.matches) : drawWaves(t));
-    const loop = (t: number) => {
+    const loop = (now: number) => {
       raf = 0;
-      if (t - last >= 1000 / FPS - 2) {
-        last = t;
-        draw(t);
-      }
-      if (!reduce.matches && isLive()) raf = requestAnimationFrame(loop);
+      if (reduce.matches || !isLive()) return;
+      raf = requestAnimationFrame(loop);
+      const dt = pacer.frame(now);
+      if (dt === null) return;
+      t += dt;
+      const began = performance.now();
+      draw(dt);
+      pacer.done(now, performance.now() - began);
     };
     const start = () => {
       cancelAnimationFrame(raf);
+      pacer.resume(performance.now());
       raf = requestAnimationFrame(loop);
     };
-    const redraw = () => {
-      readColor();
-      draw(performance.now());
-    };
-    const onResize = () => {
-      resize();
-      draw(performance.now());
+    const recolor = () => {
+      colors = readPalette();
+      draw(0);
     };
     const onMove = (e: PointerEvent) => {
       pointer.x = e.clientX;
       pointer.y = e.clientY;
     };
-    const onLeave = () => {
-      pointer.x = pointer.y = -1e4;
-    };
+    const onLeave = () => Object.assign(pointer, AWAY);
 
-    readColor();
+    const onComplete = (id: string) => {
+      if (reduce.matches) return;
+      const box = document.querySelector(`[data-id="${CSS.escape(id)}"] [role="checkbox"]`)?.getBoundingClientRect();
+      if (box) backdrop?.pulse(box.x + box.width / 2, box.y + box.height / 2, t);
+      else backdrop?.pulse(w / 2, h / 2, t);
+    };
+    background.onComplete = onComplete;
+
+    // Chromium only; elsewhere the pacer goes by speed alone.
+    interface Battery extends EventTarget {
+      charging: boolean;
+    }
+    let battery: Battery | undefined;
+    let ended = false;
+    const onPower = () => (pacer.onBattery = !!battery && !battery.charging);
+    void (navigator as { getBattery?: () => Promise<Battery> }).getBattery?.().then(
+      (b) => {
+        if (ended) return;
+        battery = b;
+        onPower();
+        b.addEventListener('chargingchange', onPower);
+      },
+      () => {},
+    );
+
+    const onLost = (e: Event) => {
+      e.preventDefault(); // allows a restore
+      cancelAnimationFrame(raf);
+    };
+    const onRestored = () => restored++;
+
     resize();
     start();
-    addEventListener('resize', onResize);
+    cv.addEventListener('webglcontextlost', onLost);
+    cv.addEventListener('webglcontextrestored', onRestored);
+    addEventListener('resize', resize);
     addEventListener('pointermove', onMove, { passive: true });
     addEventListener('pointerup', onLeave);
+    document.documentElement.addEventListener('pointerleave', onLeave);
     document.addEventListener('visibilitychange', start);
     addEventListener('focus', start);
     addEventListener('blur', start);
     reduce.addEventListener('change', start);
-    const mo = new MutationObserver(redraw);
+    dark.addEventListener('change', recolor);
+    const mo = new MutationObserver(recolor);
     mo.observe(document.documentElement, { attributes: true });
-    const dark = matchMedia('(prefers-color-scheme: dark)');
-    dark.addEventListener('change', redraw);
 
     return () => {
+      ended = true;
       cancelAnimationFrame(raf);
-      removeEventListener('resize', onResize);
+      if (background.onComplete === onComplete) background.onComplete = null;
+      battery?.removeEventListener('chargingchange', onPower);
+      cv.removeEventListener('webglcontextlost', onLost);
+      cv.removeEventListener('webglcontextrestored', onRestored);
+      removeEventListener('resize', resize);
       removeEventListener('pointermove', onMove);
       removeEventListener('pointerup', onLeave);
+      document.documentElement.removeEventListener('pointerleave', onLeave);
       document.removeEventListener('visibilitychange', start);
       removeEventListener('focus', start);
       removeEventListener('blur', start);
       reduce.removeEventListener('change', start);
-      dark.removeEventListener('change', redraw);
+      dark.removeEventListener('change', recolor);
       mo.disconnect();
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
     };
   });
 </script>
 
-{#if style === 'aurora'}
+{#if shown === 'aurora'}
   <div class="aurora" class:paused={!live} aria-hidden="true"><i></i><i></i><i></i></div>
 {:else}
-  <canvas bind:this={canvas} aria-hidden="true"></canvas>
+  <!-- A canvas keeps its first context type for life, so each backdrop gets a new one. -->
+  {#key `${shown}:${restored}`}
+    <canvas bind:this={canvas} aria-hidden="true"></canvas>
+  {/key}
 {/if}
 
 <style>

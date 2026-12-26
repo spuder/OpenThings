@@ -378,8 +378,11 @@
     max-width: 1080px;
   }
   .content.full {
-    max-width: 1400px;
-    padding-bottom: 24px;
+    max-width: none;
+    padding: 0 12px 12px;
+  }
+  .content.full .view-head {
+    margin: 4px 4px 10px;
   }
   .view-head {
     display: flex;

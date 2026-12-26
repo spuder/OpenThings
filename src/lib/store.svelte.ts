@@ -115,7 +115,7 @@ function loadCollapsedAreas(): ID[] {
 function loadCalRange(): TB.CalendarRange {
   try {
     const v = localStorage.getItem('openthings.calRange');
-    if (v === 'day' || v === 'week') return v;
+    if (TB.RANGES.some((r) => r.id === v)) return v as TB.CalendarRange;
   } catch {
     /* ignore */
   }
@@ -1154,6 +1154,7 @@ class Store {
   }
 
   private hardDelete(id: ID) {
+    this.unlinkBlocks('task_id', id, db.one<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [id])?.title);
     for (const tt of db.all<TaskTag>('SELECT * FROM task_tags WHERE task_id = ?', [id])) db.remove('task_tags', tt.id);
     for (const c of db.all<ChecklistItem>('SELECT * FROM checklist WHERE task_id = ?', [id])) db.remove('checklist', c.id);
     db.remove('tasks', id);
@@ -1426,8 +1427,8 @@ class Store {
   calDays = $derived(TB.rangeDays(this.calRange, this.calAnchor));
 
   setCalRange(range: TB.CalendarRange) {
-    // From a week with today in it, Day shows today.
-    if (range === 'day' && this.calRange !== 'day' && this.calDays.includes(this.day)) this.calAnchor = this.day;
+    // Going to another range with today on screen keeps today in it.
+    if (range !== this.calRange && this.calDays.includes(this.day)) this.calAnchor = this.day;
     this.calRange = range;
     try {
       localStorage.setItem('openthings.calRange', range);
@@ -1444,9 +1445,13 @@ class Store {
     return id ? this.timeBlocks.find((b) => b.id === id) : undefined;
   }
 
-  /** Title, area and color of a block. A project in the Trash keeps its name here. */
+  /** Title, area and color of a block. A project or to-do in the Trash keeps its name here. */
   describeBlock(b: TimeBlock) {
-    const d = TB.describeBlock(b, this.areas, [...this.projects, ...this.trashedProjects]);
+    if (b.task_id && !this.task(b.task_id)) {
+      const title = db.one<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [b.task_id])?.title ?? '';
+      return { title, crumb: '', areaId: null, done: false, color: TB.areaColor(null, []) };
+    }
+    const d = TB.describeBlock(b, this.areas, [...this.projects, ...this.trashedProjects], this.tasks);
     return { ...d, color: TB.areaColor(d.areaId, this.areas) };
   }
 
@@ -1473,8 +1478,8 @@ class Store {
     return id;
   }
 
-  /** From the keyboard: an hour from the next quarter hour, or from 9:00 when today isn't shown. Opens the calendar. */
-  addBlockNow(target: TB.Target) {
+  /** From the keyboard: an hour (or `minutes`) from the next quarter hour, or from 9:00 when today isn't shown. Opens the calendar. */
+  addBlockNow(target: TB.Target, minutes = 60) {
     if (this.view.kind !== 'timeblock') {
       this.calAnchor = this.day;
       this.go({ kind: 'timeblock' });
@@ -1482,8 +1487,8 @@ class Store {
     const today = this.calDays.includes(this.day);
     const now = new Date();
     const next = Math.ceil((now.getHours() * 60 + now.getMinutes()) / TB.SNAP_MIN) * TB.SNAP_MIN;
-    const start = today ? Math.min(next, TB.DAY_MIN - 60) : 9 * 60;
-    this.addBlock(today ? this.day : this.calDays[0], start, start + 60, target);
+    const start = today ? Math.min(next, TB.DAY_MIN - minutes) : 9 * 60;
+    this.addBlock(today ? this.day : this.calDays[0], start, start + minutes, target);
   }
 
   private updateBlock(id: ID, fields: Partial<TimeBlock>, label: string) {
@@ -1549,8 +1554,8 @@ class Store {
     this.blockSelectedId = list[next].id;
   }
 
-  /** Before an area or project is gone for good: its blocks keep its name. */
-  private unlinkBlocks(column: 'area_id' | 'project_id', id: ID, name: string | undefined) {
+  /** Before an area, project or to-do is gone for good: its blocks keep its name. */
+  private unlinkBlocks(column: 'area_id' | 'project_id' | 'task_id', id: ID, name: string | undefined) {
     for (const b of db.all<{ id: ID }>(`SELECT id FROM time_blocks WHERE ${column} = ?`, [id])) db.update('time_blocks', b.id, { [column]: null, title: name ?? null });
   }
 

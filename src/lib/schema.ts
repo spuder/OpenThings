@@ -48,6 +48,8 @@ export const ADDED_COLUMNS: [string, string, string][] = [
   ['projects', 'status', 'TEXT'],
   // Trash for projects: soft delete, purged with their to-dos 30 days later.
   ['projects', 'deleted_at', 'TEXT'],
+  // A time block for a single to-do.
+  ['time_blocks', 'task_id', 'TEXT'],
 ];
 
 /**

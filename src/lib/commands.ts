@@ -368,19 +368,24 @@ export const commands: Command[] = [
   { id: 'cal.new', title: 'New time block', group: 'Calendar', keys: ['shift+b'], when: inCalendar, run: () => store.addBlockNow(null) },
   {
     id: 'cal.blockFor',
-    title: 'Block time for this project or area',
+    title: 'Block time for this to-do, project or area',
     group: 'Calendar',
     keys: ['shift+c'],
-    when: () => viewEnabled('timeblock') && (store.view.kind === 'project' || store.view.kind === 'area'),
+    when: () => viewEnabled('timeblock') && ((hasTask() && !inTrash()) || store.view.kind === 'project' || store.view.kind === 'area'),
     run: () => {
       const v = store.view;
-      if (v.kind === 'project' || v.kind === 'area') store.addBlockNow({ kind: v.kind, id: v.id });
+      const t = hasTask() ? sel() : undefined;
+      // A to-do's estimate is its length, up to 8 hours.
+      if (t) store.addBlockNow({ kind: 'task', id: t.id }, Math.min(480, Math.max(15, Math.ceil((t.estimate_min || 60) / 15) * 15)));
+      else if (v.kind === 'project' || v.kind === 'area') store.addBlockNow({ kind: v.kind, id: v.id });
     },
   },
-  { id: 'cal.prev', title: 'Previous day / week', group: 'Calendar', keys: ['[', 'arrowleft'], when: inCalendar, run: () => store.stepCalendar(-1) },
-  { id: 'cal.next', title: 'Next day / week', group: 'Calendar', keys: [']', 'arrowright'], when: inCalendar, run: () => store.stepCalendar(1) },
+  { id: 'cal.prev', title: 'Previous days', group: 'Calendar', keys: ['[', 'arrowleft'], when: inCalendar, run: () => store.stepCalendar(-1) },
+  { id: 'cal.next', title: 'Next days', group: 'Calendar', keys: [']', 'arrowright'], when: inCalendar, run: () => store.stepCalendar(1) },
   { id: 'cal.today', title: 'Calendar: go to today', group: 'Calendar', keys: ['t'], when: inCalendar, run: () => (store.calAnchor = store.day) },
   { id: 'cal.day', title: 'Show one day', group: 'Calendar', keys: ['1'], when: inCalendar, run: () => store.setCalRange('day') },
+  { id: 'cal.3day', title: 'Show 3 days', group: 'Calendar', keys: ['3'], when: inCalendar, run: () => store.setCalRange('3day') },
+  { id: 'cal.4day', title: 'Show 4 days', group: 'Calendar', keys: ['4'], when: inCalendar, run: () => store.setCalRange('4day') },
   { id: 'cal.week', title: 'Show 7 days', group: 'Calendar', keys: ['7'], when: inCalendar, run: () => store.setCalRange('week') },
   { id: 'cal.down', title: 'Select next block', group: 'Calendar', keys: ['j', 'arrowdown'], when: inCalendar, run: () => store.selectBlock(1) },
   { id: 'cal.up', title: 'Select previous block', group: 'Calendar', keys: ['k', 'arrowup'], when: inCalendar, run: () => store.selectBlock(-1) },

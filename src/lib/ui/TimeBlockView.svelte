@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
-   * Time Blocking calendar (#99): one day or a week of the user's own blocks.
+   * Time Blocking calendar (#99): 1, 3, 4 or 7 days of the user's own blocks.
    *
    * Drag on empty space to add a block, drag a block to move it (also to another day), drag its top
-   * or bottom edge to resize. On touch, long-press first, like dragging a to-do; a quick swipe still
-   * scrolls. A new block opens its inline box (BlockTarget), with no dialog.
+   * or bottom edge to resize. On touch, hold briefly, then drag; a quick swipe still scrolls. A tap
+   * selects a block: it then drags at once, shows its resize handles, and a second tap opens its box. A new block opens its inline box (BlockTarget), with no dialog.
    *
    * Written from scratch for this project. Snapping, layout and naming are in timeblocks.ts.
    */
@@ -14,14 +14,17 @@
   import type { ID, TimeBlock } from '../types';
   import { isNarrow } from '../env';
   import BlockTarget from './BlockTarget.svelte';
-  import { LONG_PRESS_MS } from './drag.svelte';
+  import { tick } from 'svelte';
 
   /** Pixels per hour. */
   const HOUR = 48;
   const PX = HOUR / 60;
+  /** Touch: how long to hold empty space, or a block, before it drags. */
+  const HOLD_MS = 350;
+  const HOLD_BLOCK_MS = 180;
   /** Mouse travel before a press becomes a drag. */
   const DRAG_PX = 4;
-  /** Touch: moving further than this before the long-press fires means scrolling. */
+  /** Touch: moving further than this before the hold is up means scrolling. */
   const TOUCH_SLOP = 8;
   /** Dragging this close to the grid's top or bottom scrolls it. */
   const EDGE_PX = 36;
@@ -35,7 +38,7 @@
     return d.getHours() * 60 + d.getMinutes();
   });
   const short = (d: string) => longLabel(d).split(', ')[1];
-  const period = $derived(days.length === 1 ? longLabel(days[0]) : `${short(days[0])} – ${short(days[6])}`);
+  const period = $derived(days.length === 1 ? longLabel(days[0]) : `${short(days[0])} – ${short(days.at(-1)!)}`);
 
   // ---------- pointer gestures ----------
 
@@ -54,6 +57,8 @@
     day: string;
     span: TB.Span;
     active: boolean;
+    /** Drags as soon as it moves: a mouse, or a touch on the selected block. */
+    ready: boolean;
     timer?: ReturnType<typeof setTimeout>;
   }
 
@@ -62,6 +67,8 @@
   let body: HTMLElement | undefined = $state();
   let last = { x: 0, y: 0 };
   let raf = 0;
+  /** The touch that just ended was a gesture here, not a tap on a control. */
+  let handled = false;
 
   function minuteAt(y: number): number {
     return body ? TB.clamp((y - body.getBoundingClientRect().top) / PX, 0, TB.DAY_MIN) : 0;
@@ -84,13 +91,14 @@
     const min0 = minuteAt(e.clientY);
     const span0 = b ? TB.blockSpan(b) : { start: min0, end: min0 };
     const mouse = e.pointerType === 'mouse';
-    g = { kind, pointerId: e.pointerId, mouse, blockId: b?.id ?? null, x0: e.clientX, y0: e.clientY, min0, span0, day, span: span0, active: false };
+    const ready = mouse || (!!b && store.blockSelectedId === b.id);
+    g = { kind, pointerId: e.pointerId, mouse, blockId: b?.id ?? null, x0: e.clientX, y0: e.clientY, min0, span0, day, span: span0, active: false, ready };
     last = { x: e.clientX, y: e.clientY };
-    if (!mouse) {
+    if (!ready) {
       g.timer = setTimeout(() => {
         navigator.vibrate?.(8);
         activate();
-      }, LONG_PRESS_MS);
+      }, b ? HOLD_BLOCK_MS : HOLD_MS);
     }
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -121,18 +129,19 @@
     last = { x: e.clientX, y: e.clientY };
     if (g.active) return update();
     const dist = Math.hypot(last.x - g.x0, last.y - g.y0);
-    if (g.mouse && dist >= DRAG_PX) activate();
-    else if (!g.mouse && dist > TOUCH_SLOP) finish(); // it's a scroll
+    if (g.ready && dist >= (g.mouse ? DRAG_PX : TOUCH_SLOP)) activate();
+    else if (!g.ready && dist > TOUCH_SLOP) finish(); // it's a scroll
   }
 
   function up(e: PointerEvent) {
     if (!g || e.pointerId !== g.pointerId) return;
     const d = g;
+    handled = !d.mouse;
     const still = Math.hypot(last.x - d.x0, last.y - d.y0) < TOUCH_SLOP;
     finish();
     if (d.kind === 'create') {
       if (!d.active) store.blockSelectedId = null;
-      // A long-press that doesn't move makes a one-hour block where the finger is.
+      // A hold that doesn't move makes a one-hour block where the finger is.
       else if (!d.mouse && still) {
         const start = Math.min(d.span.start, TB.DAY_MIN - 60);
         store.addBlock(d.day, start, start + 60);
@@ -140,7 +149,8 @@
       return;
     }
     store.blockSelectedId = d.blockId;
-    if (!d.active) store.blockEditingId = d.blockId;
+    // Touch: the first tap only selects, so the block can be dragged or resized before its box opens.
+    if (!d.active) store.blockEditingId = d.ready ? d.blockId : null;
     else if (d.blockId) store.setBlockSpan(d.blockId, d.day, d.span.start, d.span.end);
   }
 
@@ -181,12 +191,20 @@
     const contextmenu = (e: Event) => {
       if (g && !g.mouse) e.preventDefault();
     };
+    // Otherwise the tap that opens a block's box also clicks whatever row appears under the finger.
+    const touchend = (e: TouchEvent) => {
+      if (handled && e.cancelable) e.preventDefault();
+      handled = false;
+    };
     node.addEventListener('touchmove', touchmove, { passive: false });
+    node.addEventListener('touchend', touchend, { passive: false });
     node.addEventListener('contextmenu', contextmenu);
     return () => {
       finish();
+      endSlide();
       store.blockEditingId = null;
       node.removeEventListener('touchmove', touchmove);
+      node.removeEventListener('touchend', touchend);
       node.removeEventListener('contextmenu', contextmenu);
     };
   }
@@ -197,8 +215,7 @@
     const page = scroller.closest('.scroll');
     const bottom = page?.getBoundingClientRect().bottom ?? window.innerHeight;
     const top = scroller.getBoundingClientRect().top + (page?.scrollTop ?? 0);
-    // Leave room for the floating buttons on a phone.
-    scroller.style.height = `${Math.max(320, bottom - top - (isNarrow() ? 84 : 24))}px`;
+    scroller.style.height = `${Math.max(320, bottom - top - 12)}px`;
   }
 
   // Open on the working day: 7:00, or an hour before now when that's earlier.
@@ -207,6 +224,55 @@
     const now = new Date();
     fit();
     scroller.scrollTop = Math.max(0, Math.min(7 * 60, now.getHours() * 60 - 60)) * PX;
+  });
+
+  // Previous / Next: the days slide over, the old ones out and the new ones in.
+  const SLIDE = { duration: 240, easing: 'cubic-bezier(0.25, 0.8, 0.3, 1)' };
+  let shown = { first: '', range: '' };
+  let endSlide = () => {};
+  $effect.pre(() => {
+    const prev = shown;
+    shown = { first: days[0], range: store.calRange };
+    const same = prev.range === shown.range && prev.first !== shown.first;
+    if (!scroller || !same || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    endSlide();
+    const dir = shown.first > prev.first ? 1 : -1;
+    const panes = [...scroller.querySelectorAll<HTMLElement>('.pane')];
+    // This runs before the page updates, so these are still the old days.
+    const old = panes.map((p) => {
+      const copy = p.firstElementChild!.cloneNode(true) as HTMLElement;
+      for (const el of copy.querySelectorAll('[data-day], [data-block]')) {
+        el.removeAttribute('data-day');
+        el.removeAttribute('data-block');
+      }
+      copy.classList.add('leaving');
+      copy.inert = true;
+      return copy;
+    });
+    let running: Animation[] = [];
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      for (const a of running) a.cancel();
+      panes.forEach((p, i) => {
+        old[i].remove();
+        p.classList.remove('sliding');
+      });
+    };
+    endSlide = end;
+    void tick().then(() => {
+      if (ended) return;
+      running = panes.flatMap((p, i) => {
+        p.classList.add('sliding');
+        p.append(old[i]);
+        return [
+          p.firstElementChild!.animate([{ transform: `translateX(${dir * 100}%)` }, { transform: 'none' }], SLIDE),
+          old[i].animate([{ transform: 'none' }, { transform: `translateX(${-dir * 100}%)` }], SLIDE),
+        ];
+      });
+      Promise.all(running.map((a) => a.finished)).then(end, () => {});
+    });
   });
 
   // Keep the selected block in view.
@@ -219,9 +285,9 @@
 
 <svelte:window onresize={fit} />
 
-{#snippet face(title: string, crumb: string, span: TB.Span)}
+{#snippet face(title: string, crumb: string, span: TB.Span, done = false)}
   {#if crumb}<span class="crumb">{crumb}</span>{/if}
-  <span class="title">{title || 'Block'}</span>
+  <span class="title" class:done>{title || 'Block'}</span>
   <span class="time">{TB.spanLabel(span)}</span>
 {/snippet}
 
@@ -229,7 +295,7 @@
   <div class="toolbar">
     <div class="seg" role="group" aria-label="Range">
       {#each TB.RANGES as r (r.id)}
-        <button class:on={store.calRange === r.id} aria-pressed={store.calRange === r.id} onclick={() => store.setCalRange(r.id)} title={`${r.label} (${r.key})`}>{r.label}</button>
+        <button class:on={store.calRange === r.id} aria-pressed={store.calRange === r.id} onclick={() => store.setCalRange(r.id)} aria-label={r.label} title={`${r.label} (${r.key})`}><span class="long">{r.label}</span><span class="short">{r.days}</span></button>
       {/each}
     </div>
     <span class="period">{period}</span>
@@ -246,6 +312,7 @@
   <div class="grid" class:week={days.length > 1} bind:this={scroller} style:--n={days.length}>
     <div class="head">
       <span class="corner"></span>
+      <div class="pane"><div class="days">
       {#each days as d (d)}
         <span class="day" class:is-today={d === store.day}>
           <small>{WD[parseYmd(d).getDay()]}</small>
@@ -253,11 +320,13 @@
           {#if days.length === 1}<em>{relLabel(d, store.day)}</em>{/if}
         </span>
       {/each}
+      </div></div>
     </div>
     <div class="body" bind:this={body} style:height={`${24 * HOUR}px`} style:--hour={`${HOUR}px`}>
       <div class="corner" aria-hidden="true">
         {#each hours as h (h)}<span class="hour" style:top={`${h * HOUR}px`}>{h}:00</span>{/each}
       </div>
+      <div class="pane"><div class="days">
       {#each days as d, di (d)}
         <div class="col" data-day={d} class:is-today={d === store.day} onpointerdown={(e) => down(e, 'create', d)} role="group" aria-label={longLabel(d)}>
           {#if d === store.day}<div class="now" style:top={`${nowMin * PX}px`} aria-hidden="true"></div>{/if}
@@ -266,7 +335,7 @@
             {@const info = store.describeBlock(b)}
             {@const editing = store.blockEditingId === b.id}
             <!-- An open box needs room: on the right of the grid it grows leftwards. -->
-            {@const flip = editing && days.length > 1 && di > 3}
+            {@const flip = editing && days.length > 1 && di >= days.length / 2}
             <div
               class="block"
               class:selected={store.blockSelectedId === b.id}
@@ -285,7 +354,7 @@
               tabindex="-1"
               aria-label={`${info.title || 'Block'}, ${TB.spanLabel(p)}`}
             >
-              {#if editing}<BlockTarget block={b} />{:else}{@render face(info.title, info.crumb, p)}{/if}
+              {#if editing}<BlockTarget block={b} />{:else}{@render face(info.title, info.crumb, p, info.done)}{/if}
               <span class="edge top" onpointerdown={(e) => down(e, 'start', d, b)} role="presentation"></span>
               <span class="edge bottom" onpointerdown={(e) => down(e, 'end', d, b)} role="presentation"></span>
             </div>
@@ -299,6 +368,7 @@
           {/if}
         </div>
       {/each}
+      </div></div>
     </div>
   </div>
 </div>
@@ -350,17 +420,34 @@
   }
 
   .grid {
+    isolation: isolate;
     overflow: auto;
     background: var(--bg);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 6px;
     overscroll-behavior: contain;
   }
   .head,
   .body {
     display: grid;
-    grid-template-columns: 44px repeat(var(--n), minmax(84px, 1fr));
-    min-width: calc(44px + var(--n) * 84px);
+    grid-template-columns: 44px 1fr;
+    min-width: calc(44px + var(--n) * 72px);
+  }
+  .pane {
+    position: relative;
+  }
+  .pane:global(.sliding) {
+    overflow: clip;
+  }
+  .days {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    height: 100%;
+  }
+  .days:global(.leaving) {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
   .head {
     position: sticky;
@@ -484,6 +571,13 @@
   .title {
     font-weight: 600;
   }
+  .title.done {
+    text-decoration: line-through;
+    color: var(--text-3);
+  }
+  .short {
+    display: none;
+  }
   .crumb,
   .time {
     font-size: 10.5px;
@@ -513,6 +607,47 @@
     }
     .edge {
       height: min(16px, 30%);
+    }
+    /* A selected block drags at once, so it mustn't scroll; the dots mark the resize edges. */
+    .block.selected {
+      touch-action: none;
+    }
+    .block.selected .edge::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 3px;
+      width: 20px;
+      height: 3px;
+      margin-left: -10px;
+      border-radius: 2px;
+      background: var(--c);
+    }
+    .block.selected .edge.bottom::after {
+      top: auto;
+      bottom: 3px;
+    }
+  }
+  @media (max-width: 760px) {
+    .toolbar {
+      gap: 6px;
+    }
+    .long {
+      display: none;
+    }
+    .short {
+      display: inline;
+    }
+    .period {
+      order: -2;
+      flex: 1 0 calc(100% - 60px);
+    }
+    .toolbar .add {
+      order: -1;
+    }
+    /* The floating buttons sit over the grid; this lets its last hours scroll clear of them. */
+    .body {
+      margin-bottom: 84px;
     }
   }
 </style>

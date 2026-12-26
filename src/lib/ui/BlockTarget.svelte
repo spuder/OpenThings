@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Inline box that says what a time block is for (#99): a project, an area, or just a name.
+   * Inline box that says what a time block is for (#99): a project, an area, a to-do, or just a name.
    * Type to autocomplete; Enter, Tab or clicking away keeps the highlighted choice, ↑ / ↓ pick
    * another, Escape leaves the block as it was. No dialog.
    */
@@ -15,10 +15,10 @@
   let query = $state(initial);
   const changed = $derived(query.trim() !== initial);
   // An unchanged box lists everything, so opening it shows what else there is.
-  const options = $derived(TB.matchOptions(TB.targetOptions(store.areas, [...store.activeProjects, ...store.idleProjects]), changed ? query : ''));
+  const options = $derived(TB.matchOptions(TB.targetOptions(store.areas, [...store.activeProjects, ...store.idleProjects], store.tasks), changed ? query : ''));
   const rows = $derived([
-    ...options.slice(0, 7).map((o) => ({ key: o.id, icon: o.kind === 'area' ? 'area' : '', label: o.name, hint: o.hint, target: { kind: o.kind, id: o.id } as TB.Target })),
-    ...(changed && query.trim() ? [{ key: 'name', icon: '', label: `Just “${query.trim()}”`, hint: undefined, target: { kind: 'name', title: query } as TB.Target }] : []),
+    ...options.slice(0, 7).map((o) => ({ key: o.id, label: o.name, hint: [{ project: 'Project', area: 'Area', task: 'To-do' }[o.kind], o.hint].filter(Boolean).join(' · '), target: { kind: o.kind, id: o.id } as TB.Target })),
+    ...(changed && query.trim() ? [{ key: 'name', label: `Just “${query.trim()}”`, hint: undefined, target: { kind: 'name', title: query } as TB.Target }] : []),
   ]);
   let index = $state(-1);
   let input: HTMLInputElement | undefined = $state();
@@ -74,7 +74,7 @@
     {oninput}
     {onkeydown}
     onblur={commit}
-    placeholder="Project, area or name…"
+    placeholder="Project, to-do or name…"
     aria-label="What this block is for"
     role="combobox"
     aria-autocomplete="list"
@@ -85,11 +85,11 @@
     spellcheck="false"
   />
   <!-- Pressing a row must not blur the box: that would keep the highlighted row and close it before the click. -->
-  <ul id="block-targets" role="listbox" aria-label="Projects and areas" onmousedown={(e) => e.preventDefault()}>
+  <ul id="block-targets" role="listbox" aria-label="Projects, areas and to-dos" onmousedown={(e) => e.preventDefault()}>
     {#each rows as r, i (r.key)}
       <li role="option" id={`block-target-${i}`} aria-selected={i === index}>
         <button type="button" class:on={i === index} onclick={() => choose(r.target)} tabindex="-1">
-          <span class="name">{r.label}</span>{#if r.hint}<small>{r.hint}</small>{:else if r.icon}<small>Area</small>{/if}
+          <span class="name">{r.label}</span>{#if r.hint}<small>{r.hint}</small>{/if}
         </button>
       </li>
     {/each}
@@ -124,7 +124,7 @@
     left: 0;
     min-width: 100%;
     width: max-content;
-    max-width: 260px;
+    max-width: 300px;
     margin: 0;
     padding: 3px;
     list-style: none;
@@ -152,6 +152,9 @@
   small {
     color: var(--text-3);
     font-size: 11px;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
   button.on,

@@ -110,7 +110,7 @@ export interface DumpSection {
   sort: number;
 }
 
-/** A span of time on the Time Blocking calendar (#99), for one project, area or name (see timeblocks.ts). */
+/** A span of time on the Time Blocking calendar (#99), for one project, area, to-do or name (see timeblocks.ts). */
 export interface TimeBlock {
   id: ID;
   /** Local wall-clock start, YYYY-MM-DDTHH:MM. */
@@ -119,6 +119,7 @@ export interface TimeBlock {
   /** IANA zone it was planned in, for calendars that need one. The app shows wall-clock time. */
   tz: string | null;
   /** What it's for: one of these is set, or none. */
+  task_id: ID | null;
   project_id: ID | null;
   area_id: ID | null;
   title: string | null;

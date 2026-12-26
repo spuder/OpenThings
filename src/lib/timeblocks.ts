@@ -7,12 +7,14 @@
  * Written from scratch for this project. No browser imports, so the server can reuse it.
  */
 import { addDays, parseYmd } from './dates';
-import type { Area, ID, Project, TimeBlock } from './types';
+import type { Area, ID, Project, Task, TimeBlock } from './types';
 
-export type CalendarRange = 'day' | 'week';
+export type CalendarRange = 'day' | '3day' | '4day' | 'week';
 
 export const RANGES: { id: CalendarRange; label: string; key: string; days: number }[] = [
-  { id: 'day', label: 'Day', key: '1', days: 1 },
+  { id: 'day', label: '1 day', key: '1', days: 1 },
+  { id: '3day', label: '3 days', key: '3', days: 3 },
+  { id: '4day', label: '4 days', key: '4', days: 4 },
   { id: 'week', label: '7 days', key: '7', days: 7 },
 ];
 
@@ -78,16 +80,19 @@ export function spanLabel(s: Span): string {
   return `${clock(s.start)} – ${clock(s.end)}`;
 }
 
-/** The days a range shows. 7 days starts on the Sunday on or before `anchor`. */
+function rangeLength(range: CalendarRange): number {
+  return RANGES.find((r) => r.id === range)!.days;
+}
+
+/** The days a range shows, from `anchor`; 7 days starts on the Sunday on or before it. */
 export function rangeDays(range: CalendarRange, anchor: string): string[] {
-  if (range === 'day') return [anchor];
-  const first = addDays(anchor, -parseYmd(anchor).getDay());
-  return Array.from({ length: 7 }, (_, i) => addDays(first, i));
+  const first = range === 'week' ? addDays(anchor, -parseYmd(anchor).getDay()) : anchor;
+  return Array.from({ length: rangeLength(range) }, (_, i) => addDays(first, i));
 }
 
 /** Where Previous / Next goes: by one range. */
 export function stepAnchor(range: CalendarRange, anchor: string, dir: -1 | 1): string {
-  return addDays(anchor, dir * (range === 'day' ? 1 : 7));
+  return addDays(anchor, dir * rangeLength(range));
 }
 
 export function blocksOn(blocks: TimeBlock[], day: string): TimeBlock[] {
@@ -129,22 +134,24 @@ export function layoutDay(blocks: TimeBlock[]): Placed[] {
 
 // ---------- what a block is for ----------
 
-/** A block is for one thing: a project, an area, or just a name. `null` = nothing yet. */
-export type Target = { kind: 'project' | 'area'; id: ID } | { kind: 'name'; title: string } | null;
+/** A block is for one thing: a project, an area, a to-do, or just a name. `null` = nothing yet. */
+export type Target = { kind: 'project' | 'area' | 'task'; id: ID } | { kind: 'name'; title: string } | null;
 
-type TargetFields = Pick<TimeBlock, 'project_id' | 'area_id' | 'title'>;
+type TargetFields = Pick<TimeBlock, 'task_id' | 'project_id' | 'area_id' | 'title'>;
 
 /** The columns for a target. Only the deepest link is stored: a project's area is looked up, so it can't go stale. */
 export function targetFields(t: Target): TargetFields {
   return {
+    task_id: t?.kind === 'task' ? t.id : null,
     project_id: t?.kind === 'project' ? t.id : null,
     area_id: t?.kind === 'area' ? t.id : null,
     title: t?.kind === 'name' ? t.title.trim() || null : null,
   };
 }
 
-/** What a block is for. Edits on two devices can leave more than one column set; project wins, then area. */
+/** What a block is for. Edits on two devices can leave more than one column set; the most specific wins. */
 export function targetOf(b: TargetFields): Target {
+  if (b.task_id) return { kind: 'task', id: b.task_id };
   if (b.project_id) return { kind: 'project', id: b.project_id };
   if (b.area_id) return { kind: 'area', id: b.area_id };
   return b.title ? { kind: 'name', title: b.title } : null;
@@ -152,13 +159,20 @@ export function targetOf(b: TargetFields): Target {
 
 type AreaRef = Pick<Area, 'id' | 'name'>;
 type ProjectRef = Pick<Project, 'id' | 'name' | 'area_id'>;
+type TaskRef = Pick<Task, 'id' | 'title' | 'project_id' | 'area_id' | 'completed_at'>;
 
-/** Title, the area shown above it (project blocks), and the area whose color it takes. */
-export function describeBlock(b: TargetFields, areas: AreaRef[], projects: ProjectRef[]): { title: string; crumb: string; areaId: ID | null } {
+/** Title, what's shown above it (a project's area, a to-do's project or area), and the area whose color it takes. */
+export function describeBlock(b: TargetFields, areas: AreaRef[], projects: ProjectRef[], tasks: TaskRef[]): { title: string; crumb: string; areaId: ID | null; done?: boolean } {
   const t = targetOf(b);
   if (!t) return { title: '', crumb: '', areaId: null };
   if (t.kind === 'name') return { title: t.title, crumb: '', areaId: null };
   if (t.kind === 'area') return { title: areas.find((a) => a.id === t.id)?.name ?? '', crumb: '', areaId: t.id };
+  if (t.kind === 'task') {
+    const task = tasks.find((x) => x.id === t.id);
+    const project = projects.find((x) => x.id === task?.project_id);
+    const taskArea = areas.find((a) => a.id === (project ? project.area_id : task?.area_id));
+    return { title: task?.title ?? '', crumb: project?.name ?? taskArea?.name ?? '', areaId: taskArea?.id ?? null, done: !!task?.completed_at };
+  }
   const p = projects.find((x) => x.id === t.id);
   const area = areas.find((a) => a.id === p?.area_id);
   return { title: p?.name ?? '', crumb: area?.name ?? '', areaId: area?.id ?? null };
@@ -176,18 +190,21 @@ export function areaColor(areaId: ID | null, areas: Pick<Area, 'id'>[]): string 
 // ---------- autocomplete ----------
 
 export interface Option {
-  kind: 'project' | 'area';
+  kind: 'project' | 'area' | 'task';
   id: ID;
   name: string;
-  /** A project's area. */
+  /** What it's in: a project's area, a to-do's project or area. */
   hint?: string;
 }
 
-/** Everything a block can be linked to: open projects, then areas. */
-export function targetOptions(areas: AreaRef[], projects: (ProjectRef & Pick<Project, 'completed_at'>)[]): Option[] {
+/** Everything a block can be linked to: open projects, areas, then open to-dos (not Brain Dump items, which expire). */
+export function targetOptions(areas: AreaRef[], projects: (ProjectRef & Pick<Project, 'completed_at'>)[], tasks: (TaskRef & Pick<Task, 'dump'>)[]): Option[] {
+  const areaName = new Map(areas.map((a) => [a.id, a.name]));
+  const projectName = new Map(projects.map((p) => [p.id, p.name]));
   return [
-    ...projects.filter((p) => !p.completed_at).map((p): Option => ({ kind: 'project', id: p.id, name: p.name, hint: areas.find((a) => a.id === p.area_id)?.name })),
+    ...projects.filter((p) => !p.completed_at).map((p): Option => ({ kind: 'project', id: p.id, name: p.name, hint: areaName.get(p.area_id ?? '') })),
     ...areas.map((a): Option => ({ kind: 'area', id: a.id, name: a.name })),
+    ...tasks.filter((t) => !t.completed_at && !t.dump).map((t): Option => ({ kind: 'task', id: t.id, name: t.title, hint: projectName.get(t.project_id ?? '') ?? areaName.get(t.area_id ?? '') })),
   ];
 }
 

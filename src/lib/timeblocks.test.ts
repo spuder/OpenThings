@@ -3,7 +3,7 @@ import * as TB from './timeblocks';
 import type { TimeBlock } from './types';
 
 const block = (f: Partial<TimeBlock>): TimeBlock => ({
-  id: 'b', start_at: '2027-01-02T09:00', minutes: 60, tz: null, project_id: null, area_id: null, title: null,
+  id: 'b', start_at: '2027-01-02T09:00', minutes: 60, tz: null, task_id: null, project_id: null, area_id: null, title: null,
   rrule: null, series_id: null, series_date: null, created_at: '', deleted_at: null, ...f,
 });
 
@@ -30,6 +30,11 @@ describe('spans', () => {
     expect(TB.rangeDays('week', '2027-03-17')).toHaveLength(7);
     expect(TB.stepAnchor('week', '2027-03-10', 1)).toBe('2027-03-17');
   });
+  it('3 and 4 days start on the day picked and step by their length', () => {
+    expect(TB.rangeDays('3day', '2026-12-31')).toEqual(['2026-12-31', '2027-01-01', '2027-01-02']);
+    expect(TB.rangeDays('4day', '2026-12-31')).toHaveLength(4);
+    expect(TB.stepAnchor('4day', '2026-12-31', -1)).toBe('2026-12-27');
+  });
 });
 
 it('overlapping blocks share lanes; touching ones do not', () => {
@@ -44,16 +49,25 @@ describe('what a block is for', () => {
     { id: 'p2', name: 'Tax return', area_id: null, completed_at: null },
     { id: 'p3', name: 'Old truck', area_id: null, completed_at: '2026-01-01' },
   ];
+  const task = (id: string, title: string, f = {}) => ({ id, title, project_id: null, area_id: null, completed_at: null, dump: 0, ...f });
+  const tasks = [task('t1', 'Change oil', { project_id: 'p1' }), task('t2', 'Oil the hinges', { completed_at: '2026-01-01' }), task('t3', 'oil idea', { dump: 1 })];
+  it('a to-do shows its project, and takes its area’s color', () => {
+    const f = TB.targetFields({ kind: 'task', id: 't1' });
+    expect(TB.describeBlock(f, areas, projects, tasks)).toEqual({ title: 'Change oil', crumb: 'Truck maintenance', areaId: 'a1', done: false });
+  });
+  it('suggests open to-dos, not completed or Brain Dump ones', () => {
+    expect(TB.matchOptions(TB.targetOptions(areas, projects, tasks), 'oil').map((x) => x.id)).toEqual(['t1']);
+  });
   it('stores one link and looks up the area', () => {
     const f = TB.targetFields({ kind: 'project', id: 'p1' });
-    expect(f).toEqual({ project_id: 'p1', area_id: null, title: null });
-    expect(TB.describeBlock(f, areas, projects)).toEqual({ title: 'Truck maintenance', crumb: 'Vehicles', areaId: 'a1' });
+    expect(f).toEqual({ task_id: null, project_id: 'p1', area_id: null, title: null });
+    expect(TB.describeBlock(f, areas, projects, tasks)).toEqual({ title: 'Truck maintenance', crumb: 'Vehicles', areaId: 'a1' });
   });
   it('project wins when two devices set different targets', () => {
-    expect(TB.targetOf({ project_id: 'p1', area_id: 'a1', title: 'x' })).toEqual({ kind: 'project', id: 'p1' });
+    expect(TB.targetOf({ task_id: null, project_id: 'p1', area_id: 'a1', title: 'x' })).toEqual({ kind: 'project', id: 'p1' });
   });
   it('matches the start of a name, then of a word; skips completed projects', () => {
-    const o = TB.targetOptions(areas, projects);
+    const o = TB.targetOptions(areas, projects, tasks);
     expect(TB.matchOptions(o, 'VEH').map((x) => x.id)).toEqual(['a1']);
     expect(TB.matchOptions(o, 't').map((x) => x.id)).toEqual(['p1', 'p2']);
     expect(TB.matchOptions(o, 'main').map((x) => x.id)).toEqual(['p1']);
@@ -108,6 +122,17 @@ describe('store', () => {
     store.deleteArea(area);
     expect(row(p)).toMatchObject({ project_id: null, title: 'Truck' });
     expect(row(a)).toMatchObject({ area_id: null, title: 'Vehicles' });
+  });
+
+  it('keeps the name of a deleted to-do', () => {
+    const tid = db.uuid7();
+    db.insert('tasks', { id: tid, title: 'Change oil', sort: 1, created_at: new Date().toISOString() });
+    store.load();
+    const id = store.addBlock('2027-01-02', 540, 600, { kind: 'task', id: tid });
+    store.deleteTask(tid);
+    expect(store.describeBlock(store.block(id)!).title).toBe('Change oil');
+    store.purgeTask(tid);
+    expect(row(id)).toMatchObject({ task_id: null, title: 'Change oil' });
   });
 
   it('a resize only syncs the length, so it merges with a move elsewhere', () => {

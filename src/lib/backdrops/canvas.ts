@@ -236,29 +236,28 @@ const fireflies: Make = (g, w, h) => {
   };
 };
 
-/** Stars earned by completing to-dos today, as fractions of the sky. Kept until the app closes or the day ends. */
-let earned: { day: string; stars: { u: number; v: number }[] } = { day: '', stars: [] };
+/** Stars earned by completing to-dos today: angle, and radius as a fraction of the window's short side. Kept until the app closes or the day ends. */
+let earned: { day: string; stars: { a: number; r: number }[] } = { day: '', stars: [] };
 const MAX_EARNED = 12;
-/** How far the sky moves, in px per second. */
-const DRIFT = 3.5;
+/** Radians per second; a full turn takes about 13 minutes. */
+const TURN = 0.008;
 
-/** A star field where everything drifts the same way along one shallow arc. Each completed to-do adds a linked star. */
+/** A star field turning slowly clockwise as one piece, about the middle of the list area. Each completed to-do adds a linked star. */
 const constellations: Make = (g, w, h) => {
-  const edge = 30;
-  const span = w + edge * 2;
+  // On wide windows the sidebar covers the left, so the middle of what's visible is right of center.
+  const cx = w * (w > 760 ? 0.57 : 0.5);
+  const cy = h / 2;
+  const side = Math.min(w, h);
+  const reach = Math.hypot(Math.max(cx, w - cx), cy) + 20;
   const today = () => new Date().toDateString();
-  const sky = Array.from({ length: Math.round((span * h * 1.2) / 2600) }, () => ({
-    u: rand(),
-    v: rand() * 1.2 - 0.2,
+  const sky = Array.from({ length: Math.round((Math.PI * reach * reach) / 2600) }, () => ({
+    a: rand() * TAU,
+    r: Math.sqrt(rand()) * reach,
     depth: 0.4 + rand() * rand() * 1.5,
     phase: rand() * TAU,
   }));
-  /** Position at time `t`: one shared sideways drift, wrapping off screen, and a dip toward both sides. */
-  const at = (s: { u: number; v: number }, t: number): Point => {
-    const x = ((s.u * span + t * DRIFT) % span) - edge;
-    const off = x / w - 0.5;
-    return { x, y: s.v * h + off * off * h * 0.35 };
-  };
+  // y points down, so a growing angle turns clockwise.
+  const at = (a: number, r: number, t: number): Point => ({ x: cx + Math.cos(a + t * TURN) * r, y: cy + Math.sin(a + t * TURN) * r });
   if (earned.day !== today()) earned = { day: today(), stars: [] };
   let mine = earned.stars.map((s) => ({ ...s, from: AWAY, born: -1e3 }));
   let shooting: { x: number; y: number; t: number } | null = null;
@@ -271,9 +270,8 @@ const constellations: Make = (g, w, h) => {
         earned = { day: today(), stars: [] };
         mine = [];
       }
-      // Pick a spot on screen now, then store where that is in the drifting sky.
-      const spot = (0.35 + rand() * 0.5) * w + edge - t * DRIFT;
-      const s = { u: (((spot % span) + span) % span) / span, v: 0.08 + rand() * 0.55 };
+      // Close enough to the middle to stay on screen for the whole turn.
+      const s = { a: rand() * TAU, r: 0.12 + rand() * 0.32 };
       earned.stars = [...earned.stars, s].slice(-MAX_EARNED);
       mine = [...mine, { ...s, from: { x, y }, born: t }].slice(-MAX_EARNED);
     },
@@ -283,7 +281,8 @@ const constellations: Make = (g, w, h) => {
       oy += ((p.x > 0 ? (h / 2 - p.y) * 0.012 : 0) - oy) * ease;
       g.fillStyle = c.dark ? c.text : c.accent;
       for (const s of sky) {
-        const { x, y } = at(s, t);
+        const { x, y } = at(s.a, s.r, t);
+        if (x < -5 || y < -5 || x > w + 5 || y > h + 5) continue;
         g.globalAlpha = (0.3 + 0.45 * Math.sin(t * 1.3 + s.phase) ** 2) * Math.min(1, s.depth + 0.2);
         dot(g, x + ox, y + oy, s.depth * 0.95);
       }
@@ -294,11 +293,10 @@ const constellations: Make = (g, w, h) => {
       for (const s of mine) {
         const age = t - s.born;
         const k = smoothstep(0, 1.3, age);
-        const to = at(s, t);
+        const to = at(s.a, s.r * side, t);
         const x = s.from.x + (to.x + ox - s.from.x) * k;
         const y = s.from.y + (to.y + oy - s.from.y) * k - Math.sin(k * Math.PI) * 60;
-        // No line between two stars while one has wrapped to the other side.
-        if (prev && k >= 1 && Math.abs(x - prev.x) < w * 0.6) {
+        if (prev && k >= 1) {
           const l = smoothstep(1.3, 2.3, age);
           g.globalAlpha = 0.35;
           g.beginPath();
@@ -307,7 +305,7 @@ const constellations: Make = (g, w, h) => {
           g.stroke();
         }
         g.globalAlpha = 0.18;
-        dot(g, x, y, 9 + 2 * Math.sin(t * 2 + s.u * TAU));
+        dot(g, x, y, 9 + 2 * Math.sin(t * 2 + s.a));
         g.globalAlpha = 0.9;
         dot(g, x, y, 2.8);
         prev = { x, y };

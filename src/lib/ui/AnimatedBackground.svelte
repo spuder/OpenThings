@@ -51,7 +51,9 @@
     };
     const hex = (c: RGB) => '#' + c.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
     const accent = rgb('--accent');
-    const evening = rgb('--evening');
+    // Omarchy themes use one blue for both tokens; the second color must differ or backdrops look flat.
+    const second = rgb('--evening');
+    const evening = second.every((v, i) => Math.abs(v - accent[i]!) < 0.03) ? rgb('--matrix') : second;
     const star = rgb('--star');
     const orange = rgb('--habits');
     const bg = rgb('--bg');

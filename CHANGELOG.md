@@ -2,6 +2,14 @@
 
 Release notes for OpenThings. Each release is also published on [GitHub Releases](https://github.com/spuder/OpenThings/releases).
 
+## [v0.21.0](https://github.com/spuder/OpenThings/releases/tag/v0.21.0) - 2026-12-25
+
+### What's Changed
+
+* Double-clicking a word in an open to-do selects it, in the title, notes and checklist, instead of closing the to-do. Double click now only opens a to-do; press Escape or click outside to close it. By @spuder in https://github.com/spuder/OpenThings/pull/170
+
+**Full Changelog**: https://github.com/spuder/OpenThings/compare/v0.20.0...v0.21.0
+
 ## [v0.20.0](https://github.com/spuder/OpenThings/releases/tag/v0.20.0) - 2026-12-06
 
 ### What's Changed

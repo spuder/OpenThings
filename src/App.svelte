@@ -8,6 +8,7 @@
   import DumpView from './lib/ui/DumpView.svelte';
   import HabitsView from './lib/ui/HabitsView.svelte';
   import MatrixView from './lib/ui/MatrixView.svelte';
+  import TimeBlockView from './lib/ui/TimeBlockView.svelte';
   import QuickAdd from './lib/ui/QuickAdd.svelte';
   import Palette from './lib/ui/Palette.svelte';
   import Help from './lib/ui/Help.svelte';
@@ -169,7 +170,7 @@
       </div>
 
       <div class="scroll">
-        <div class="content" class:wide={v.kind === 'matrix' || v.kind === 'habits'}>
+        <div class="content" class:wide={v.kind === 'matrix' || v.kind === 'habits'} class:full={v.kind === 'timeblock'}>
           {#key store.view}
             <header class="view-head" in:fly={{ y: 6, duration: 200 }}>
               {#if project}
@@ -227,6 +228,8 @@
                 <HabitsView />
               {:else if v.kind === 'matrix'}
                 <MatrixView />
+              {:else if v.kind === 'timeblock'}
+                <TimeBlockView />
               {:else if v.kind === 'trash'}
                 <TrashView />
               {:else if v.kind === 'settings'}
@@ -373,6 +376,13 @@
   }
   .content.wide {
     max-width: 1080px;
+  }
+  .content.full {
+    max-width: none;
+    padding: 0 12px 12px;
+  }
+  .content.full .view-head {
+    margin: 4px 4px 10px;
   }
   .view-head {
     display: flex;

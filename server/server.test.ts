@@ -48,6 +48,15 @@ describe('sync', () => {
     expect(await res.json()).toMatchObject({ server: 'openthings', publicUrl: 'https://openthings.tail1234.ts.net' });
   });
 
+  it('merges a time block moved on one device and resized on another', async () => {
+    const { call, db } = setup();
+    const row = { id: 'b1', start_at: '2027-01-02T09:00', minutes: 60, tz: 'America/Denver', project_id: 'p1', created_at: '2026-12-25T10:00:00.000Z' };
+    await sync(call, 'devA', [op('devA', 'time_blocks', 'b1', 'insert', row)]);
+    await sync(call, 'devA', [op('devA', 'time_blocks', 'b1', 'update', { start_at: '2027-01-02T14:00' })]);
+    await sync(call, 'devB', [op('devB', 'time_blocks', 'b1', 'update', { minutes: 120 })]);
+    expect(db.one('SELECT start_at, minutes, project_id FROM time_blocks WHERE id = ?', ['b1'])).toEqual({ start_at: '2027-01-02T14:00', minutes: 120, project_id: 'p1' });
+  });
+
   it('relays ops between devices, not back to the sender', async () => {
     const { call, db } = setup();
     const a = await sync(call, 'devA', [op('devA', 'tasks', 't1', 'insert', task('t1', 'Milk'))]);

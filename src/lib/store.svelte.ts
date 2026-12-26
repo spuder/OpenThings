@@ -15,14 +15,16 @@ import type {
   Tag,
   Task,
   TaskTag,
+  TimeBlock,
   TimeEntry,
   ViewKey,
 } from './types';
 import * as V from './views';
+import * as TB from './timeblocks';
 import { mergeTags } from './schema';
 import { sync } from './sync/engine.svelte';
 import { installBridge } from './sync/bridge';
-import { isTouch } from './env';
+import { isNarrow, isTouch } from './env';
 import { isNativeShell } from './native/shell';
 import { dueReminders, notifier, upcomingReminders } from './reminders.svelte';
 import { reminderLabel } from './parse';
@@ -110,6 +112,16 @@ function loadCollapsedAreas(): ID[] {
   }
 }
 
+function loadCalRange(): TB.CalendarRange {
+  try {
+    const v = localStorage.getItem('openthings.calRange');
+    if (TB.RANGES.some((r) => r.id === v)) return v as TB.CalendarRange;
+  } catch {
+    /* ignore */
+  }
+  return isNarrow() ? 'day' : 'week';
+}
+
 function norm(s: string) {
   return s.toLowerCase().replace(/[-_\s]+/g, ' ').trim();
 }
@@ -139,6 +151,7 @@ class Store {
   habitChecks = $state<HabitCheck[]>([]);
   timeEntries = $state<TimeEntry[]>([]);
   dumpSections = $state<DumpSection[]>([]);
+  timeBlocks = $state<TimeBlock[]>([]);
   opCount = $state(0);
 
   view = $state<ViewKey>({ kind: 'today' });
@@ -367,6 +380,7 @@ class Store {
     const open = this.timeEntries.filter((e) => e.end_at === null).sort((a, b) => b.start_at.localeCompare(a.start_at))[0];
     this.tracking = open ? { entryId: open.id, taskId: open.task_id, start: Date.parse(open.start_at) } : null;
     this.dumpSections = db.all<DumpSection>('SELECT * FROM dump_sections ORDER BY sort');
+    this.timeBlocks = db.all<TimeBlock>('SELECT * FROM time_blocks WHERE deleted_at IS NULL ORDER BY start_at');
     this.opCount = db.opCount();
     this.announceReminders();
   }
@@ -404,7 +418,9 @@ class Store {
     for (const t of old) this.hardDelete(t.id);
     const oldProjects = db.all<{ id: string }>('SELECT id FROM projects WHERE deleted_at IS NOT NULL AND deleted_at < ?', [cutoff]);
     for (const p of oldProjects) this.hardDeleteProject(p.id);
-    return old.length > 0 || oldProjects.length > 0;
+    const oldBlocks = db.all<{ id: string }>('SELECT id FROM time_blocks WHERE deleted_at IS NOT NULL AND deleted_at < ?', [cutoff]);
+    for (const b of oldBlocks) db.remove('time_blocks', b.id);
+    return old.length > 0 || oldProjects.length > 0 || oldBlocks.length > 0;
   }
 
   /** Show a short message. With `undo`, it carries an Undo button and stays up longer (no ⌘Z on a phone). */
@@ -480,6 +496,7 @@ class Store {
       case 'dump': return 'Brain Dump';
       case 'habits': return 'Habits';
       case 'matrix': return 'Matrix';
+      case 'timeblock': return 'Time Blocking';
       case 'trash': return 'Trash';
       case 'tag': return `#${this.tags.find((t) => t.id === v.id)?.name ?? 'tag'}`;
       case 'settings': return 'Settings';
@@ -517,7 +534,7 @@ class Store {
 
   /** Multi-selection lists only to-dos; Habits, Trash and Brain Dump keep single selection. */
   get canMulti(): boolean {
-    return !['habits', 'trash', 'dump', 'settings'].includes(this.view.kind);
+    return !['habits', 'trash', 'dump', 'settings', 'timeblock'].includes(this.view.kind);
   }
 
   /** The current selection as a Selection, whether or not it's multi. */
@@ -698,6 +715,7 @@ class Store {
       }
       case 'habits':
       case 'settings':
+      case 'timeblock':
         return [];
       case 'trash':
         return [];
@@ -1136,6 +1154,7 @@ class Store {
   }
 
   private hardDelete(id: ID) {
+    this.unlinkBlocks('task_id', id, db.one<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [id])?.title);
     for (const tt of db.all<TaskTag>('SELECT * FROM task_tags WHERE task_id = ?', [id])) db.remove('task_tags', tt.id);
     for (const c of db.all<ChecklistItem>('SELECT * FROM checklist WHERE task_id = ?', [id])) db.remove('checklist', c.id);
     db.remove('tasks', id);
@@ -1143,6 +1162,7 @@ class Store {
 
   /** Delete a project in the Trash for good, with its headings and the to-dos in the Trash with it. */
   private hardDeleteProject(id: ID) {
+    this.unlinkBlocks('project_id', id, db.one<{ name: string }>('SELECT name FROM projects WHERE id = ?', [id])?.name);
     for (const t of db.all<{ id: ID }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NOT NULL', [id])) this.hardDelete(t.id);
     for (const h of db.all<{ id: ID }>('SELECT id FROM headings WHERE project_id = ?', [id])) db.remove('headings', h.id);
     db.remove('projects', id);
@@ -1396,6 +1416,149 @@ class Store {
     this.load();
   }
 
+  // ---------- time blocking (#99) ----------
+
+  /** The range shown (per device; a phone starts on one day), and a day in it. */
+  calRange = $state<TB.CalendarRange>(loadCalRange());
+  calAnchor = $state(todayFn());
+  /** The block the keyboard acts on, and the one whose inline box is open. */
+  blockSelectedId = $state<ID | null>(null);
+  blockEditingId = $state<ID | null>(null);
+  calDays = $derived(TB.rangeDays(this.calRange, this.calAnchor));
+
+  setCalRange(range: TB.CalendarRange) {
+    // Going to another range with today on screen keeps today in it.
+    if (range !== this.calRange && this.calDays.includes(this.day)) this.calAnchor = this.day;
+    this.calRange = range;
+    try {
+      localStorage.setItem('openthings.calRange', range);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  stepCalendar(dir: -1 | 1) {
+    this.calAnchor = TB.stepAnchor(this.calRange, this.calAnchor, dir);
+  }
+
+  block(id: ID | null): TimeBlock | undefined {
+    return id ? this.timeBlocks.find((b) => b.id === id) : undefined;
+  }
+
+  /** Title, area and color of a block. A project or to-do in the Trash keeps its name here. */
+  describeBlock(b: TimeBlock) {
+    if (b.task_id && !this.task(b.task_id)) {
+      const title = db.one<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [b.task_id])?.title ?? '';
+      return { title, crumb: '', areaId: null, done: false, color: TB.areaColor(null, []) };
+    }
+    const d = TB.describeBlock(b, this.areas, [...this.projects, ...this.trashedProjects], this.tasks);
+    return { ...d, color: TB.areaColor(d.areaId, this.areas) };
+  }
+
+  /** Add a block and select it. With nothing to be for yet, its inline box opens. */
+  addBlock(day: string, start: number, end: number, target: TB.Target = null): ID {
+    const span = TB.fitSpan(start, end);
+    const id = db.uuid7();
+    db.insert('time_blocks', {
+      id,
+      start_at: TB.atTime(day, span.start),
+      minutes: span.end - span.start,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+      ...TB.targetFields(target),
+      rrule: null,
+      series_id: null,
+      series_date: null,
+      created_at: new Date().toISOString(),
+      deleted_at: null,
+    });
+    this.undoStack.push('new block', () => db.update('time_blocks', id, { deleted_at: new Date().toISOString() }));
+    this.load();
+    this.blockSelectedId = id;
+    this.blockEditingId = target ? null : id;
+    return id;
+  }
+
+  /** From the keyboard: an hour (or `minutes`) from the next quarter hour, or from 9:00 when today isn't shown. Opens the calendar. */
+  addBlockNow(target: TB.Target, minutes = 60) {
+    if (this.view.kind !== 'timeblock') {
+      this.calAnchor = this.day;
+      this.go({ kind: 'timeblock' });
+    }
+    const today = this.calDays.includes(this.day);
+    const now = new Date();
+    const next = Math.ceil((now.getHours() * 60 + now.getMinutes()) / TB.SNAP_MIN) * TB.SNAP_MIN;
+    const start = today ? Math.min(next, TB.DAY_MIN - minutes) : 9 * 60;
+    this.addBlock(today ? this.day : this.calDays[0], start, start + minutes, target);
+  }
+
+  private updateBlock(id: ID, fields: Partial<TimeBlock>, label: string) {
+    const b = this.block(id);
+    if (!b) return;
+    const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => b[k as keyof TimeBlock] !== v)) as Partial<TimeBlock>;
+    if (!Object.keys(changed).length) return;
+    const prev = previousValues(b, changed);
+    this.undoStack.push(label, () => db.update('time_blocks', id, prev as db.Row));
+    db.update('time_blocks', id, changed as db.Row);
+    this.load();
+  }
+
+  /** Move or resize a block. */
+  setBlockSpan(id: ID, day: string, start: number, end: number) {
+    const span = TB.fitSpan(start, end);
+    this.updateBlock(id, { start_at: TB.atTime(day, span.start), minutes: span.end - span.start }, 'block move');
+  }
+
+  nudgeBlock(id: ID, delta: number) {
+    const b = this.block(id);
+    if (!b) return;
+    const s = TB.blockSpan(b);
+    const next = TB.shiftSpan(s, delta);
+    this.setBlockSpan(id, s.day, next.start, next.end);
+  }
+
+  resizeBlock(id: ID, delta: number) {
+    const b = this.block(id);
+    if (!b) return;
+    const s = TB.blockSpan(b);
+    this.setBlockSpan(id, s.day, s.start, TB.clamp(s.end + delta, s.start + TB.SNAP_MIN, TB.DAY_MIN));
+  }
+
+  moveBlockDay(id: ID, dir: -1 | 1) {
+    const b = this.block(id);
+    if (!b) return;
+    const s = TB.blockSpan(b);
+    const day = addDays(s.day, dir);
+    this.setBlockSpan(id, day, s.start, s.end);
+    if (!this.calDays.includes(day)) this.stepCalendar(dir);
+  }
+
+  setBlockTarget(id: ID, target: TB.Target) {
+    this.updateBlock(id, TB.targetFields(target), 'block change');
+  }
+
+  /** Delete a block. The row is kept for Undo and purged with the Trash. */
+  deleteBlock(id: ID) {
+    if (!this.block(id)) return;
+    this.updateBlock(id, { deleted_at: new Date().toISOString() }, 'delete block');
+    if (this.blockSelectedId === id) this.blockSelectedId = null;
+    if (this.blockEditingId === id) this.blockEditingId = null;
+    this.notify('Block deleted', { undo: true });
+  }
+
+  /** J / K: step through the blocks shown, in time order. */
+  selectBlock(delta: 1 | -1) {
+    const list = this.calDays.flatMap((d) => TB.blocksOn(this.timeBlocks, d));
+    if (!list.length) return;
+    const i = list.findIndex((b) => b.id === this.blockSelectedId);
+    const next = i < 0 ? (delta > 0 ? 0 : list.length - 1) : TB.clamp(i + delta, 0, list.length - 1);
+    this.blockSelectedId = list[next].id;
+  }
+
+  /** Before an area, project or to-do is gone for good: its blocks keep its name. */
+  private unlinkBlocks(column: 'area_id' | 'project_id' | 'task_id', id: ID, name: string | undefined) {
+    for (const b of db.all<{ id: ID }>(`SELECT id FROM time_blocks WHERE ${column} = ?`, [id])) db.update('time_blocks', b.id, { [column]: null, title: name ?? null });
+  }
+
   // ---------- projects / areas / sections ----------
 
   addProject(name: string, areaId: ID | null = null): ID {
@@ -1491,6 +1654,7 @@ class Store {
 
   /** Delete an area. Its projects stay (without an area); its loose to-dos move to the Inbox. */
   deleteArea(id: ID) {
+    this.unlinkBlocks('area_id', id, this.areas.find((a) => a.id === id)?.name);
     // Projects in the Trash too, so a restored one doesn't point at a missing area.
     for (const p of db.all<{ id: ID }>('SELECT id FROM projects WHERE area_id = ?', [id])) db.update('projects', p.id, { area_id: null });
     for (const t of db.all<Task>('SELECT * FROM tasks WHERE area_id = ?', [id])) db.update('tasks', t.id, { area_id: null });

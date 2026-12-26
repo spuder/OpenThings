@@ -62,7 +62,8 @@
 - **Idle projects:** a project is active, idle or completed. An idle project is parked: it waits in Someday and in a folded Idle section of the sidebar, and its to-dos without a date stay out of Anytime and the Matrix (dated ones still show in Today and Upcoming). Make one idle from its menu (`⇧L` then `I`), with `⇧I`, or by dragging it onto Idle or Someday; drag it back to an area to make it active. Giving one of its to-dos a When date or deadline makes it active again on its own, and a project with nothing scheduled and no changes for 14 days drifts to idle (Settings → Features).
 - **Repeating to-dos:** every N days, weeks, months or years; chosen days of the week; days of the month (the 1st and 15th, the last day) or an ordinal weekday (the 2nd Tuesday, the last Friday); ending never, after N times or on a date. Set it in quick add (`*mon,thu`) or in the repeat editor (`⇧W`, the repeat button on an open to-do, or right-click), which previews the next dates. Checking one off schedules the next.
 - **This Week** (optional, off by default): everything scheduled or due from today through Sunday, grouped by day; overdue items fold into today. `G W` to open.
-- **Features** in Settings turn optional features on or off per device: Brain Dump (on by default), This Week (off) and idle projects drifting to Someday after 14 days (on).
+- **Time Blocking** (optional, off by default): a calendar of 1, 3, 4 or 7 days for setting aside time. A block is for a project, an area, a to-do, or just a name such as "Taxes", and takes its area's color. Drag on the calendar to add one (on a touch screen, hold briefly first), drag it to move it, or drag an edge to resize it. `G C` to open; `⇧C` blocks time for the selected to-do, or for the project or area you're in.
+- **Features** in Settings turn optional features on or off per device: Brain Dump (on by default), This Week (off), Time Blocking (off) and idle projects drifting to Someday after 14 days (on).
 - **Brain Dump:** a paper-styled scratch list. Unchecked items fade over 48 hours, then are deleted for good. Check them off, or keep them by moving to the Inbox, Today or any list. Supports sections.
 - **Habits** with a 21-day grid (7 on phones) and streaks. Optional **challenges** of a fixed length: 30, 60, 75 days or any number, with day count, missed days and end date. Press `C` on a habit, or name it `Cold shower 75d`. **Schedules:** every day, weekdays, specific days, or N times a week on any days (`W` on a habit, or name it `Gym 5x` / `Journal weekdays`); streaks and missed days follow the schedule.
 - **Matrix:** Eisenhower quadrants from urgent / important flags.
@@ -124,6 +125,8 @@ Example: `Photograph products +Launch-storefront @fri !next-week ~45m #shop #imp
 | `⇧⌫` | Remove a Brain Dump section |
 | `Alt+1…9` or `G` then `I T U A S L D H M` | Inbox, Today, Upcoming, Anytime, Someday, Logbook, Dump, Habits, Matrix |
 | `G W` | This Week (when turned on in Settings → Features) |
+| `G C` | Time Blocking (when turned on). There: `⇧B` new block, `J` / `K` select, `Enter` choose what it's for, `⇧J` / `⇧K` later / earlier, `⌥⇧↓` / `⌥⇧↑` longer / shorter, `⇧H` / `⇧L` day before / after, `[` / `]` previous / next, `T` today, `1` / `3` / `4` / `7` days shown, `⌫` delete |
+| `⇧C` | Block time for the selected to-do, or the project or area you're in |
 | `J` / `K` | Move selection |
 | `Enter` | Open / close task |
 | `C` | Complete |

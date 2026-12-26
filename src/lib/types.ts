@@ -110,6 +110,27 @@ export interface DumpSection {
   sort: number;
 }
 
+/** A span of time on the Time Blocking calendar (#99), for one project, area, to-do or name (see timeblocks.ts). */
+export interface TimeBlock {
+  id: ID;
+  /** Local wall-clock start, YYYY-MM-DDTHH:MM. */
+  start_at: string;
+  minutes: number;
+  /** IANA zone it was planned in, for calendars that need one. The app shows wall-clock time. */
+  tz: string | null;
+  /** What it's for: one of these is set, or none. */
+  task_id: ID | null;
+  project_id: ID | null;
+  area_id: ID | null;
+  title: string | null;
+  /** Reserved for repeating blocks: the rule, and on a changed day, its series and original date. */
+  rrule: string | null;
+  series_id: ID | null;
+  series_date: string | null;
+  created_at: string;
+  deleted_at: string | null;
+}
+
 export type ViewKey =
   | { kind: 'inbox' }
   | { kind: 'today' }
@@ -121,6 +142,7 @@ export type ViewKey =
   | { kind: 'dump' }
   | { kind: 'habits' }
   | { kind: 'matrix' }
+  | { kind: 'timeblock' }
   | { kind: 'trash' }
   | { kind: 'tag'; id: ID }
   | { kind: 'settings' }

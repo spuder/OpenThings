@@ -317,6 +317,10 @@ Run the server locally with `npm run build && npm run server` (http://localhost:
 4. **Mobile:** iOS app with widgets, Shortcuts and share sheet: runs on iPhone ([docs/ios.md](docs/ios.md)). Android app with widgets, share and app shortcuts in preview ([docs/android.md](docs/android.md), [testers wanted](https://github.com/spuder/OpenThings/issues/6)). Next: interactive widgets on both.
 5. More importers: a CLI, and Super Productivity backups (evaluated in [docs/import.md](docs/import.md)).
 
+## Similar projects
+
+- [OpenTodo](https://open-todo.app/): another open-source, self-hosted task manager, with CalDAV sync and shared lists. Not affiliated with OpenThings.
+
 ## License
 
 [MIT](LICENSE). Third-party licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

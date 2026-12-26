@@ -32,6 +32,7 @@ import { DUMP_DROP_KINDS, dumpDropFields } from './dumpDrop';
 import * as Sel from './selection';
 import type { MenuOption } from './menu';
 import { features, viewEnabled, type FeatureId } from './features.svelte';
+import { background } from './background.svelte';
 import { mergeImportedTags, type ThingsImport } from './import/things';
 
 export interface Group {
@@ -933,7 +934,10 @@ class Store {
       for (const t of ts) if (uncheck || !t.completed_at) this.toggleComplete(t.id, true);
     });
     if (uncheck) sound.playUncheck();
-    else sound.playComplete();
+    else {
+      sound.playComplete();
+      background.onComplete?.(ts[0]!.id);
+    }
     this.notify(uncheck ? `Unchecked ${ts.length} to-dos` : `Completed ${ts.length} to-dos`);
   }
 
@@ -955,6 +959,7 @@ class Store {
         if (spawned) this.hardDelete(spawned);
       });
       this.keep.add(id);
+      if (!quiet) background.onComplete?.(id);
       if (quiet) {
         // Bulk completion plays one sound for the lot.
       } else if (t.dump) sound.playScratch();

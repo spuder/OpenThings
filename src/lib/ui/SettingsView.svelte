@@ -411,12 +411,12 @@ curl '${base}/api/v1/tasks?view=today'`);
           <button class="btn" onclick={() => (store.overlay = 'themes')}>Choose theme… <kbd>⇧T</kbd></button>
         </div>
       {/if}
-      <div class="segmented" role="radiogroup" aria-label="Animated background">
+      <div class="segmented wrap" role="radiogroup" aria-label="Animated background">
         {#each BACKGROUNDS as [value, label]}
           <button role="radio" aria-checked={background.style === value} class:on={background.style === value} onclick={() => background.set(value)}>{label}</button>
         {/each}
       </div>
-      <p class="note">Animated backgrounds follow your theme, stay still if your device prefers reduced motion, and pause when the tab is hidden.</p>
+      <p class="note">Animated backgrounds follow your theme, stay still if your device prefers reduced motion, and pause when the window isn't in use. All but Aurora, Particles and Waves react when you complete a to-do.</p>
       <p class="note">System follows your device's light/dark setting. Choices are saved on this device only.</p>
     {/if}
   </section>
@@ -664,6 +664,12 @@ curl '${base}/api/v1/tasks?view=today'`);
     padding: 3px;
     gap: 2px;
     margin-top: 4px;
+  }
+  .segmented.wrap {
+    display: flex;
+    flex-wrap: wrap;
+    width: fit-content;
+    max-width: 100%;
   }
   .segmented button {
     font-size: 13px;

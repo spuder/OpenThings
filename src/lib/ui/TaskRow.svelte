@@ -68,7 +68,8 @@
     store.selectedId = task.id;
   }
   function openOnDouble(e: MouseEvent) {
-    if (store.selecting || e.shiftKey || e.metaKey || e.ctrlKey) return;
+    // In an open task a double click selects a word; Escape or a click outside closes it.
+    if (expanded || store.selecting || e.shiftKey || e.metaKey || e.ctrlKey) return;
     toggleOpen();
   }
   function toggleOpen() {
@@ -339,6 +340,7 @@
     margin: 10px -14px 14px;
     padding: 6px 14px 12px;
     user-select: text;
+    -webkit-user-select: text;
   }
   .row {
     display: flex;

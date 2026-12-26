@@ -2,6 +2,15 @@
 
 Release notes for OpenThings. Each release is also published on [GitHub Releases](https://github.com/spuder/OpenThings/releases).
 
+## [v0.22.0](https://github.com/spuder/OpenThings/releases/tag/v0.22.0) - 2026-12-25
+
+### What's Changed
+
+* Nine new animated backgrounds in Settings → Appearance: Silk, Contours, Caustics, Pond, Fireflies, Constellations, Starlings, Wind and Meadow. They react when you complete a to-do, and in Constellations each one you complete joins the day's stars. By @spuder in https://github.com/spuder/OpenThings/pull/174
+* Smoother backgrounds: they now run at your display's refresh rate instead of a fixed 30 fps, slowing down when the device can't keep up and, where the browser reports it, on battery. By @spuder in https://github.com/spuder/OpenThings/pull/174
+
+**Full Changelog**: https://github.com/spuder/OpenThings/compare/v0.21.0...v0.22.0
+
 ## [v0.21.0](https://github.com/spuder/OpenThings/releases/tag/v0.21.0) - 2026-12-25
 
 ### What's Changed

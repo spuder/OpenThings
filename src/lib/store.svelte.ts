@@ -1190,7 +1190,7 @@ class Store {
   /**
    * Drag and drop inside the list: put `ids` (in list order) just before `beforeId` in group `groupKey`
    * (null = at its end). Rows from another group take on that group's fields (heading, evening, date,
-   * matrix quadrant). Returns false if the group doesn't accept them. One undo step.
+   * matrix quadrant, Brain Dump section). Returns false if the group doesn't accept them. One undo step.
    */
   dropInList(ids: ID[], groupKey: string, beforeId: ID | null): boolean {
     const g = this.groups.find((x) => x.key === groupKey);
@@ -1255,8 +1255,8 @@ class Store {
           break;
         case 'dump':
           // Brain Dump deletes unchecked items 48h after created_at; restart the clock so an older
-          // to-do isn't purged the moment it arrives.
-          if (!t.dump) this.update(id, { dump: 1, dump_section_id: null, created_at: now }, 'move');
+          // to-do isn't purged the moment it arrives. It goes last, like a newly written item.
+          if (!t.dump) this.update(id, { dump: 1, dump_section_id: null, created_at: now, sort: this.nextSort() }, 'move');
           break;
       }
     });

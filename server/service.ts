@@ -455,7 +455,12 @@ export class Service {
     if (!to.project && !to.area && !to.inbox && !to.dump) throw new UserError('Say where to: project, area, inbox or dump');
     this.db.tx(() => {
       if (to.dump) {
-        this.db.update('tasks', id, { dump: 1, dump_section_id: to.dump_section ? this.dumpSectionId(to.dump_section) : null });
+        this.db.update('tasks', id, {
+          dump: 1,
+          dump_section_id: to.dump_section ? this.dumpSectionId(to.dump_section) : null,
+          // As in the app: a to-do arriving from another list goes last.
+          ...(t.dump ? {} : { sort: nextSort() }),
+        });
       } else {
         const fields = this.placement(t, to);
         this.db.update('tasks', id, fields as Row);

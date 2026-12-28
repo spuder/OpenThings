@@ -6,7 +6,7 @@
   import { dumpAgeFraction, DUMP_TTL_MS } from '../views';
   import { prompt } from '../commands';
   import type { Task } from '../types';
-  import { draggable } from './drag.svelte';
+  import { drag, draggable, dropLine } from './drag.svelte';
 
   let drafts = $state<Record<string, string>>({});
   const selectedDump = $derived(store.task(store.selectedId)?.dump ? store.task(store.selectedId) : undefined);
@@ -56,7 +56,7 @@
     <div class="intro">Anything here disappears 48 hours after you write it, unless you check it off or keep it.</div>
 
     {#each store.groups as g (g.key)}
-      <section>
+      <section data-group={g.key}>
         {#if g.title}
           <div class="section-head">
             <h3>{g.title}</h3>
@@ -72,44 +72,46 @@
         {/if}
         <ul>
           {#each g.items as t (t.id)}
-            <li
-              class:selected={store.selectedId === t.id}
-              class:done={!!t.completed_at}
-              style:opacity={opacity(t)}
-              style:transform={`rotate(${tilt(t.id)}deg)`}
-              animate:flip={{ duration: 220 }}
-              in:fade={{ duration: 200 }}
-              out:fade={{ duration: 400 }}
-              onclick={() => (store.selectedId = t.id)}
-              onkeydown={() => {}}
-              role="option"
-              aria-selected={store.selectedId === t.id}
-              title={t.completed_at ? undefined : 'Drag onto a list in the sidebar to keep it there'}
-              {@attach t.completed_at ? undefined : draggable(t.id, 'dump')}
-            >
-              <button class="mark" onclick={(e) => { e.stopPropagation(); store.toggleComplete(t.id); }} aria-label="Check off">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path class="ring" d="M12 3.5c4.8-.2 8.6 3.4 8.4 8.3-.2 4.7-3.9 8.4-8.6 8.2-4.6-.2-8.2-3.9-8-8.4.2-4.4 3.6-7.9 8.4-8.3" />
-                  <path class="tick" d="M7.5 12.5l3 3.2 6.5-7.5" />
-                </svg>
-              </button>
-              <span class="text">
-                {t.title}
-                <svg class="strike" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-                  <path d="M1 6 C 20 3, 40 8, 60 5 S 90 4, 99 6" />
-                </svg>
-              </span>
-              {#if store.selectedId === t.id && !t.completed_at}
-                <span class="actions" in:fade={{ duration: 120 }}>
-                  <span class="ttl">{remaining(t)}</span>
-                  <button onclick={(e) => { e.stopPropagation(); keep(t, 'today'); }} title="Keep in Today">Today</button>
-                  <button onclick={(e) => { e.stopPropagation(); keep(t, 'inbox'); }} title="Keep in Inbox (⇧I)">Inbox</button>
-                  <button onclick={(e) => { e.stopPropagation(); store.paletteMode = { kind: 'move' }; store.overlay = 'palette'; }} title="Move to a list (M)">Move…</button>
+            <li class="slot" class:drop-before={dropLine(g.key, t.id)} data-id={t.id} animate:flip={{ duration: 220 }} in:fade={{ duration: 200 }} out:fade={{ duration: 400 }}>
+              <div
+                class="line"
+                class:dragging={drag.active && drag.ids.includes(t.id)}
+                class:selected={store.selectedId === t.id}
+                class:done={!!t.completed_at}
+                style:opacity={opacity(t)}
+                style:transform={`rotate(${tilt(t.id)}deg)`}
+                onclick={() => (store.selectedId = t.id)}
+                onkeydown={() => {}}
+                role="option"
+                tabindex="-1"
+                aria-selected={store.selectedId === t.id}
+                title={t.completed_at ? undefined : 'Drag to reorder, or onto a list in the sidebar to keep it there'}
+                {@attach t.completed_at ? undefined : draggable(t.id, 'dump')}
+              >
+                <button class="mark" onclick={(e) => { e.stopPropagation(); store.toggleComplete(t.id); }} aria-label="Check off">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path class="ring" d="M12 3.5c4.8-.2 8.6 3.4 8.4 8.3-.2 4.7-3.9 8.4-8.6 8.2-4.6-.2-8.2-3.9-8-8.4.2-4.4 3.6-7.9 8.4-8.3" />
+                    <path class="tick" d="M7.5 12.5l3 3.2 6.5-7.5" />
+                  </svg>
+                </button>
+                <span class="text">
+                  {t.title}
+                  <svg class="strike" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M1 6 C 20 3, 40 8, 60 5 S 90 4, 99 6" />
+                  </svg>
                 </span>
-              {/if}
+                {#if store.selectedId === t.id && !t.completed_at}
+                  <span class="actions" in:fade={{ duration: 120 }}>
+                    <span class="ttl">{remaining(t)}</span>
+                    <button onclick={(e) => { e.stopPropagation(); keep(t, 'today'); }} title="Keep in Today">Today</button>
+                    <button onclick={(e) => { e.stopPropagation(); keep(t, 'inbox'); }} title="Keep in Inbox (⇧I)">Inbox</button>
+                    <button onclick={(e) => { e.stopPropagation(); store.paletteMode = { kind: 'move' }; store.overlay = 'palette'; }} title="Move to a list (M)">Move…</button>
+                  </span>
+                {/if}
+              </div>
             </li>
           {/each}
-          <li class="write">
+          <li class="line write" class:drop-before={dropLine(g.key, null)}>
             <input
               placeholder={g.title ? `add to ${g.title.toLowerCase()}…` : 'write anything…'}
               bind:value={drafts[g.key]}
@@ -124,7 +126,7 @@
     <button class="new-section" onclick={() => prompt('New section', (name) => store.addDumpSection(name))}>+ new section</button>
   </div>
 
-  {#if selectedDump && !selectedDump.completed_at}
+  {#if selectedDump && !selectedDump.completed_at && !drag.active}
     <div class="mobile-bar" transition:fly={{ y: 16, duration: 160 }}>
       <span class="ttl">{remaining(selectedDump)}</span>
       <button onclick={() => keep(selectedDump!, 'today')}>Today</button>
@@ -208,14 +210,16 @@
     opacity: 0.85;
   }
   section {
-    margin-bottom: var(--line-h);
+    /* Padding, not margin: the blank line below a section still takes a drop at its end. */
+    padding-bottom: var(--line-h);
   }
   ul {
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  li {
+  .line {
+    position: relative;
     display: flex;
     align-items: flex-end;
     padding-bottom: 3px;
@@ -229,13 +233,18 @@
     transform-origin: left center;
     transition: opacity 1.5s linear, background 0.12s;
   }
-  /* Items are dragged onto the sidebar (#132): no text selection or iOS callout while pressing. */
-  li:not(.write) {
+  /* Items are dragged to reorder them, into sections, and onto the sidebar (#132): no text selection or iOS callout while pressing. */
+  .line:not(.write) {
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
-  li.selected {
+  .line.dragging {
+    /* Above the fade, which is an inline opacity. */
+    opacity: 0.3 !important;
+    transition: none;
+  }
+  .line.selected {
     background: color-mix(in srgb, var(--paper-ink) 7%, transparent);
   }
   .mark {
@@ -357,7 +366,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    li {
+    .line {
       font-size: 22px;
     }
     .text {

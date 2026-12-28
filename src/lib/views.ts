@@ -232,10 +232,11 @@ export function logbook(tasks: Task[]): Task[] {
     .sort((a, b) => b.completed_at!.localeCompare(a.completed_at!));
 }
 
+/** Brain Dump items in the order they were written (`sort` is set on creation) until they're dragged. */
 export function dump(tasks: Task[], keep: Set<string>, now: number): Task[] {
   return tasks
     .filter((t) => t.dump === 1 && visible(t, keep) && !isDumpExpired(t, now))
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    .sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
 }
 
 export type Quadrant = 'do' | 'schedule' | 'delegate' | 'drop';

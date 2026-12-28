@@ -136,7 +136,7 @@ export function stepTarget(items: Sorted[], moving: ID[], dir: -1 | 1): ID | nul
 
 /** Lists whose rows are ordered by `sort`, so dragging can reorder them. Logbook is by completion date. */
 export function canReorder(kind: ViewKey['kind']): boolean {
-  return ['inbox', 'today', 'week', 'upcoming', 'anytime', 'someday', 'project', 'area', 'tag', 'matrix'].includes(kind);
+  return ['inbox', 'today', 'week', 'upcoming', 'anytime', 'someday', 'project', 'area', 'tag', 'matrix', 'dump'].includes(kind);
 }
 
 /**
@@ -160,6 +160,8 @@ export function groupFields(kind: ViewKey['kind'], fromKey: string, toKey: strin
       return /^\d{4}-\d{2}-\d{2}$/.test(toKey) ? { when_date: toKey, someday: 0, evening: 0 } : null;
     case 'project':
       return { heading_id: toKey === 'p-loose' ? null : toKey };
+    case 'dump':
+      return { dump_section_id: toKey === 'dump-loose' ? null : toKey };
     case 'matrix': {
       const flags: Record<string, Partial<Task>> = {
         do: { urgent: 1, important: 1 },

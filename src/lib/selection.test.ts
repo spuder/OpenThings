@@ -217,6 +217,14 @@ describe('groupFields', () => {
     expect(groupFields('matrix', 'do', 'delegate', t, day)).toEqual({ urgent: 1, important: 0 });
   });
 
+  it('Brain Dump sections, and back out to the unsectioned items', () => {
+    expect(canReorder('dump')).toBe(true);
+    expect(groupFields('dump', 'dump-loose', 'dump-loose', t, day)).toEqual({});
+    expect(groupFields('dump', 'dump-loose', 's1', t, day)).toEqual({ dump_section_id: 's1' });
+    expect(groupFields('dump', 's1', 's2', t, day)).toEqual({ dump_section_id: 's2' });
+    expect(groupFields('dump', 's1', 'dump-loose', t, day)).toEqual({ dump_section_id: null });
+  });
+
   it('refuses moving between project groups of Anytime / Area / Tag', () => {
     expect(groupFields('anytime', 'loose', 'p1', t, day)).toBeNull();
     expect(groupFields('area', 'p1', 'p2', t, day)).toBeNull();

@@ -40,6 +40,9 @@ const EDGE = 48;
 
 export const viewKey = (v: ViewKey) => ('id' in v ? `${v.kind}:${v.id}` : v.kind);
 
+/** The current drag's mode; hit testing depends on it, including while auto-scrolling. */
+let dragMode: DragMode = 'tasks';
+
 /** Is the drop line before this row (or at the end of this group when `id` is null)? */
 export function dropLine(group: string, id: ID | null): boolean {
   const t = drag.target;
@@ -53,22 +56,20 @@ export function dropOn(v: ViewKey): 'ok' | 'no' | null {
   return t.ok ? 'ok' : 'no';
 }
 
-function hitTest(x: number, y: number, mode: DragMode = 'tasks'): DropTarget | null {
+function hitTest(x: number, y: number): DropTarget | null {
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
   const nav = el.closest<HTMLElement>('[data-drop-view]');
   if (nav) {
     const view = JSON.parse(nav.dataset.dropView!) as ViewKey;
-    return { kind: 'view', view, key: viewKey(view), ok: mode === 'dump' ? store.acceptsDumpDrop(view) : store.acceptsDrop(view) };
+    return { kind: 'view', view, key: viewKey(view), ok: dragMode === 'dump' ? store.acceptsDumpDrop(view) : store.acceptsDrop(view) };
   }
-  // Brain Dump items only drop on sidebar lists (#132).
-  if (mode === 'dump') return null;
   const groupEl = el.closest<HTMLElement>('[data-group]');
   if (!groupEl || !canReorder(store.view.kind)) return null;
   const group = groupEl.dataset.group!;
   const items = store.groups.find((g) => g.key === group)?.items ?? [];
   const ok = !!store.dropFields(drag.ids, group);
-  const row = el.closest<HTMLElement>('.task[data-id]');
+  const row = el.closest<HTMLElement>('[data-id]');
   if (row && groupEl.contains(row)) {
     const r = row.getBoundingClientRect();
     const i = items.findIndex((t) => t.id === row.dataset.id);
@@ -76,7 +77,7 @@ function hitTest(x: number, y: number, mode: DragMode = 'tasks'): DropTarget | n
     return { kind: 'list', group, before: before ?? null, ok };
   }
   // Over the group's header or empty space: above the first row means the top, otherwise the end.
-  const firstRow = groupEl.querySelector<HTMLElement>('.task[data-id]');
+  const firstRow = groupEl.querySelector<HTMLElement>('[data-id]');
   const before = firstRow && y < firstRow.getBoundingClientRect().top ? (items[0]?.id ?? null) : null;
   return { kind: 'list', group, before, ok };
 }
@@ -98,7 +99,10 @@ function autoScroll() {
   scrollRaf = requestAnimationFrame(autoScroll);
 }
 
-/** 'tasks': to-do rows (selection, reorder, sidebar). 'dump': a Brain Dump item, onto sidebar lists only (#132). */
+/**
+ * 'tasks': to-do rows, with multi-selection. 'dump': a Brain Dump item, one at a time; dropping it on a
+ * sidebar list turns it into a normal to-do there (#132).
+ */
 export type DragMode = 'tasks' | 'dump';
 
 /** Attach to a to-do row: `{@attach draggable(task.id)}`. */
@@ -134,11 +138,13 @@ export function draggable(id: ID, mode: DragMode = 'tasks'): Attachment<HTMLElem
     }
 
     function begin() {
+      dragMode = mode;
       if (mode === 'dump') {
         store.selectedId = id;
         drag.ids = [id];
         drag.active = true;
         document.documentElement.classList.add('dragging');
+        autoScroll();
         return;
       }
       // Dragging an unselected row drags just that row (and selects it, like a click would).
@@ -173,7 +179,7 @@ export function draggable(id: ID, mode: DragMode = 'tasks'): Attachment<HTMLElem
         store.sidebarOpen = true;
         openedSidebar = true;
       }
-      drag.target = hitTest(e.clientX, e.clientY, mode);
+      drag.target = hitTest(e.clientX, e.clientY);
     }
 
     function up(e: PointerEvent) {

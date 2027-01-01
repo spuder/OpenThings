@@ -2,6 +2,14 @@
 
 Release notes for OpenThings. Each release is also published on [GitHub Releases](https://github.com/spuder/OpenThings/releases).
 
+## [v0.23.0](https://github.com/spuder/OpenThings/releases/tag/v0.23.0) - 2027-01-01
+
+### What's Changed
+
+* Drag Brain Dump items to reorder them, or into, between and out of sections, including empty ones. On a touch screen, press and hold, then move; Escape cancels and ⌘/Ctrl Z undoes a drop. ⌥↑ / ⌥↓ now reorders there too. The Brain Dump keeps the order you give it, and new items go last. By @spuder in https://github.com/spuder/OpenThings/pull/178
+
+**Full Changelog**: https://github.com/spuder/OpenThings/compare/v0.22.0...v0.23.0
+
 ## [v0.22.0](https://github.com/spuder/OpenThings/releases/tag/v0.22.0) - 2026-12-25
 
 ### What's Changed
